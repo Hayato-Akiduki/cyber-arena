@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CYBER ARENA // 3D FPS Survival</title>
+  <link rel="stylesheet" href="style.css">
+  <!-- Three.js CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- PeerJS (Serverless WebRTC P2P Multiplayer) -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+</head>
+<body>
+  <!-- Damage / Heal Screen Vignette -->
+  <div id="damage-overlay"></div>
+  <div id="heal-overlay"></div>
+  <div id="speed-lines"></div>
+
+  <!-- HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top Info Bar -->
+    <div id="top-bar">
+      <div class="stat-box wave-box">
+        <span class="label">WAVE</span>
+        <span id="wave-num" class="value">1</span>
+      </div>
+      <div class="stat-box enemies-box">
+        <span class="label">HOSTILES</span>
+        <span id="enemies-left" class="value">0</span>
+      </div>
+      <div class="stat-box score-box">
+        <span class="label">SCORE</span>
+        <span id="score-val" class="value">0</span>
+      </div>
+      <div class="stat-box credits-box">
+        <span class="label">CREDITS</span>
+        <span id="credits-val" class="value">¥0</span>
+      </div>
+      <div class="stat-box combo-box" id="combo-box">
+        <span class="label">COMBO</span>
+        <span id="combo-val" class="value">x1.0</span>
+        <div id="combo-bar-bg"><div id="combo-bar"></div></div>
+      </div>
+      <div class="stat-box hiscore-box">
+        <span class="label">BEST SCORE</span>
+        <span id="best-score-val" class="value">0</span>
+      </div>
+    </div>
+
+    <!-- Boss Health Bar (Top Center) -->
+    <div id="boss-bar-container" class="hidden">
+      <div class="boss-title" id="boss-name">⚠️ OMEGA TITAN // BOSS</div>
+      <div class="boss-hp-bg">
+        <div id="boss-hp-fill"></div>
+      </div>
+    </div>
+
+    <!-- Multiplayer Mode Banner -->
+    <div id="mp-banner" class="hidden">
+      <span id="mp-banner-mode">PVP DEATHMATCH</span>
+      <span class="mp-sep">|</span>
+      <span id="mp-banner-score">0 / 10 KILLS</span>
+      <span class="mp-sep">|</span>
+      <span class="mp-tab-hint">[TAB] スコア</span>
+    </div>
+
+    <!-- Respawn / Spectator Overlay -->
+    <div id="respawn-overlay" class="hidden">
+      <div class="respawn-card">
+        <div id="respawn-title" class="respawn-title">ELIMINATED</div>
+        <div id="respawn-sub" class="respawn-sub">リスポーンまで 3.0s...</div>
+      </div>
+    </div>
+
+    <!-- Tab Scoreboard Overlay -->
+    <div id="scoreboard-overlay" class="hidden">
+      <div class="scoreboard-card">
+        <div class="scoreboard-head">
+          <h3 id="scoreboard-title">MATCH SCOREBOARD</h3>
+          <span id="scoreboard-room">ROOM: ------</span>
+        </div>
+        <div id="scoreboard-rows" class="scoreboard-rows"></div>
+      </div>
+    </div>
+
+    <!-- Minimap Radar (Top Right) -->
+    <div id="radar-container">
+      <canvas id="minimap" width="160" height="160"></canvas>
+      <div class="radar-label">RADAR // HDG</div>
+    </div>
+
+    <!-- Center Crosshair & Hitmarker -->
+    <div id="crosshair-wrapper">
+      <div id="scope-overlay" class="hidden">
+        <div class="scope-line-h"></div>
+        <div class="scope-line-v"></div>
+        <div class="scope-circle"></div>
+      </div>
+      <div id="crosshair">
+        <div class="ch-line ch-top"></div>
+        <div class="ch-line ch-bottom"></div>
+        <div class="ch-line ch-left"></div>
+        <div class="ch-line ch-right"></div>
+        <div class="ch-dot"></div>
+      </div>
+      <div id="hitmarker" class="hidden">
+        <div class="hm-line hm-1"></div>
+        <div class="hm-line hm-2"></div>
+        <div class="hm-line hm-3"></div>
+        <div class="hm-line hm-4"></div>
+      </div>
+    </div>
+
+    <!-- Floating Damage Numbers Container -->
+    <div id="damage-numbers"></div>
+
+    <!-- 360° Directional Damage Indicators -->
+    <div id="damage-indicators"></div>
+
+    <!-- Center Announcements (Wave Clear, Shop Hint, Reloading) -->
+    <div id="announcement"></div>
+    <div id="shop-prompt" class="hidden">
+      <div class="prompt-inner">
+        <span class="key-badge">B</span> ショップを開く（アップグレード＆補給） / <span class="key-badge">N</span> 次のウェーブを即時開始
+        <div id="intermission-timer">NEXT WAVE IN: 15.0s</div>
+      </div>
+    </div>
+
+    <!-- Kill Feed -->
+    <div id="kill-feed"></div>
+
+    <!-- Bottom Left: Health, Shield, Stamina, Movement State -->
+    <div id="bottom-left">
+      <div id="move-state">WALKING</div>
+      <span id="revive-tag" class="status-tag hidden">💠 REVIVE x1</span>
+      <span id="contract-tag" class="status-tag contract hidden">⚠️ CONTRACT ACTIVE</span>
+      <div class="bar-group">
+        <div class="bar-header">
+          <span>HP</span>
+          <span id="hp-text">100 / 100</span>
+        </div>
+        <div class="bar-bg">
+          <div id="hp-bar" class="bar-fill hp-fill"></div>
+        </div>
+      </div>
+      <div class="bar-group">
+        <div class="bar-header">
+          <span>STAMINA (DASH / SLIDE)</span>
+          <span id="stamina-text">100%</span>
+        </div>
+        <div class="bar-bg small-bar">
+          <div id="stamina-bar" class="bar-fill stamina-fill"></div>
+        </div>
+      </div>
+      <div class="bar-group">
+        <div class="bar-header">
+          <span>PLASMA GRENADE [G / Q]</span>
+          <span id="grenade-text">READY</span>
+        </div>
+        <div class="bar-bg small-bar">
+          <div id="grenade-bar" class="bar-fill grenade-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Right: Weapon & Ammo -->
+    <div id="bottom-right">
+      <div id="weapon-slots">
+        <div class="w-slot active" data-slot="0"><span class="slot-key">1</span> ASSAULT RIFLE</div>
+        <div class="w-slot" data-slot="1"><span class="slot-key">2</span> SHOTGUN</div>
+        <div class="w-slot" data-slot="2"><span class="slot-key">3</span> SNIPER RIFLE</div>
+        <div class="w-slot" data-slot="3"><span class="slot-key">4</span> PLASMA LAUNCHER</div>
+      </div>
+      <div id="ammo-panel">
+        <div id="weapon-name">PULSE AR-55</div>
+        <div id="ammo-display">
+          <span id="ammo-current">32</span>
+          <span class="ammo-sep">/</span>
+          <span id="ammo-max">32</span>
+        </div>
+        <div id="reload-bar-wrap" class="hidden">
+          <div id="reload-bar"></div>
+          <span class="reload-label">RELOADING...</span>
+        </div>
+      </div>
+      <div class="controls-hint">
+        <span>[WASD] 移動</span>
+        <span>[Shift] ダッシュ</span>
+        <span>[C] スライディング</span>
+        <span>[Space] ジャンプ</span>
+        <span>[G / Q] グレネード</span>
+        <span>[R] リロード</span>
+        <span>[右クリック] ADS</span>
+        <span>[B] ショップ(ウェーブ間)</span>
+        <span>[M] BGM切替</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start / Pause Menu Overlay -->
+  <div id="menu-overlay" class="overlay">
+    <div class="menu-card">
+      <div class="cyber-badge">TACTICAL ARENA FPS</div>
+      <h1 class="game-title">CYBER <span>ARENA</span></h1>
+      <p class="subtitle">ウェーブ制3Dアリーナサバイバルシューター</p>
+
+      <div class="features-grid">
+        <div class="feature-item">
+          <div class="f-title">🔫 4種の武器＆グレネード</div>
+          <div class="f-desc">[1] AR / [2] ショットガン / [3] スナイパー / [4] プラズマランチャー。さらに [G / Q] で範囲爆発グレネード投擲！</div>
+        </div>
+        <div class="feature-item">
+          <div class="f-title">⚡ 爽快パルクールアクション</div>
+          <div class="f-desc">[Shift] ダッシュ中に [C] で高速スライディング！ジャンプパッドを使った立体機動も可能！</div>
+        </div>
+        <div class="feature-item">
+          <div class="f-title">🎯 コンボ＆ボス戦＆強化</div>
+          <div class="f-desc">連続撃破でスコア＆報酬倍率UP！5ウェーブ毎に巨大ボスが出現。[B] ショップで武器・機体を自在に強化</div>
+        </div>
+      </div>
+
+      <div class="settings-row">
+        <div class="setting-item">
+          <label for="sens-slider">マウス感度: <span id="sens-val">1.0</span></label>
+          <input type="range" id="sens-slider" min="0.2" max="2.5" step="0.1" value="1.0">
+        </div>
+        <div class="setting-item">
+          <label for="bgm-slider">BGM音量: <span id="bgm-val">70%</span></label>
+          <input type="range" id="bgm-slider" min="0" max="100" step="5" value="70">
+          <button type="button" id="bgm-mute-btn" class="mini-toggle-btn" title="BGM ミュート切替 [M]">🔊 ON</button>
+        </div>
+        <div class="setting-item">
+          <label for="sfx-slider">効果音: <span id="sfx-val">80%</span></label>
+          <input type="range" id="sfx-slider" min="0" max="100" step="5" value="80">
+        </div>
+        <div class="setting-item">
+          <span>Y軸反転:</span>
+          <button type="button" id="invert-y-btn" class="mini-toggle-btn" title="視点の上下操作を反転">OFF</button>
+        </div>
+      </div>
+
+      <div class="records-panel">
+        <div class="records-title">🏆 HIGH SCORES</div>
+        <ol id="menu-records" class="records-list"></ol>
+      </div>
+
+      <div class="menu-buttons">
+        <button id="start-btn" class="cyber-btn">MISSION START (ソロ出撃)</button>
+        <button id="multi-btn" class="cyber-btn multi-btn">🌐 マルチプレイ / イベントボス</button>
+        <button id="quit-btn" class="cyber-btn secondary-btn hidden">タイトルに戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Upgrade Shop Modal -->
+  <div id="shop-overlay" class="overlay hidden">
+    <div class="shop-card">
+      <div class="shop-header">
+        <div>
+          <h2>ARMORY &amp; CYBERWARE SHOP</h2>
+          <p id="shop-subtitle">カードをクリック、または [1-9] キーで即時購入</p>
+        </div>
+        <div class="shop-credits-box">
+          <span>所持 CREDITS</span>
+          <strong id="shop-credits">¥0</strong>
+        </div>
+      </div>
+
+      <div id="shop-status-bar" class="shop-status-bar">
+        <div class="shop-stat-pill hp-pill">
+          <span class="stat-k">HP</span>
+          <div class="shop-mini-bar"><div id="shop-hp-bar"></div></div>
+          <strong id="shop-hp-text">100 / 100</strong>
+        </div>
+        <div class="shop-stat-pill">
+          <span class="stat-k">攻撃</span>
+          <strong id="shop-stat-dmg">x1.00</strong>
+        </div>
+        <div class="shop-stat-pill">
+          <span class="stat-k">連射/装填</span>
+          <strong id="shop-stat-rate">x1.00</strong>
+        </div>
+        <div class="shop-stat-pill">
+          <span class="stat-k">移動</span>
+          <strong id="shop-stat-speed">x1.00</strong>
+        </div>
+        <div class="shop-stat-pill">
+          <span class="stat-k">自動回復</span>
+          <strong id="shop-stat-regen">0.0/s</strong>
+        </div>
+      </div>
+
+      <div id="shop-items" class="shop-sections">
+        <!-- Dynamically populated by game.js -->
+      </div>
+
+      <div class="shop-footer">
+        <span class="shop-footer-hint">💡 カードクリック または [1-9] で購入</span>
+        <div class="shop-footer-actions">
+          <button id="resume-from-shop-btn" class="cyber-btn compact-btn">戦闘に戻る [B / ESC]</button>
+          <button id="next-wave-shop-btn" class="cyber-btn secondary-btn compact-btn">次のウェーブを開始 [N]</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Over Overlay -->
+  <div id="gameover-overlay" class="overlay hidden">
+    <div class="menu-card gameover-card">
+      <div class="cyber-badge danger">MISSION FAILED</div>
+      <h1 class="game-title danger-text">YOU <span>DIED</span></h1>
+      <div class="final-stats">
+        <div class="f-stat"><span>到達 WAVE</span><strong id="final-wave">1</strong></div>
+        <div class="f-stat"><span>最終 SCORE</span><strong id="final-score">0</strong></div>
+        <div class="f-stat"><span>撃破数 (KILLS)</span><strong id="final-kills">0</strong></div>
+        <div class="f-stat"><span>ヘッドショット率</span><strong id="final-hs">0%</strong></div>
+      </div>
+      <div id="gameover-record-badge" class="record-badge"></div>
+      <div class="records-panel">
+        <div class="records-title">🏆 HIGH SCORES</div>
+        <ol id="gameover-records" class="records-list"></ol>
+      </div>
+      <button id="restart-btn" class="cyber-btn">RETRY MISSION</button>
+    </div>
+  </div>
+
+  <!-- Multiplayer & Event Boss Lobby Overlay -->
+  <div id="multi-overlay" class="overlay hidden">
+    <div class="multi-card">
+      <div class="multi-header">
+        <div>
+          <div class="cyber-badge">P2P MULTIPLAYER &amp; EVENT RAID</div>
+          <h2>🌐 マルチプレイ / 特別モード ロビー</h2>
+          <p>サーバー起動不要（PeerJS / WebRTC）。ルームコードを共有して対戦・協力できます</p>
+        </div>
+        <button type="button" id="multi-close-btn" class="mini-toggle-btn off">✕ 閉じる</button>
+      </div>
+
+      <!-- Setup View (before creating or joining a room) -->
+      <div id="mp-setup-view">
+        <div class="mp-name-row">
+          <label for="mp-player-name">プレイヤー名:</label>
+          <input type="text" id="mp-player-name" maxlength="14" placeholder="CYBER_PILOT">
+        </div>
+
+        <div class="mp-section-label">モード選択（ルーム作成時）</div>
+        <div id="mp-mode-grid" class="mp-mode-grid">
+          <button type="button" class="mp-mode-card active" data-mode="pvp_dm">
+            <div class="mp-mode-title">⚔️ PvP デスマッチ</div>
+            <div class="mp-mode-meta">1v1〜6人 / 10キル先取 / リスポーンあり</div>
+            <div class="mp-mode-desc">撃破数を競うハイスピードアリーナ対戦。中央の回復アイテムを奪い合え！</div>
+          </button>
+          <button type="button" class="mp-mode-card" data-mode="pvp_duel">
+            <div class="mp-mode-title">🏆 PvP ラウンド制デュエル</div>
+            <div class="mp-mode-meta">1v1〜6人 / 5本先取 / ラウンド間ショップ</div>
+            <div class="mp-mode-desc">リスポーンなしの真剣勝負。ラウンドごとに強化を買ってビルドで読み勝て！</div>
+          </button>
+          <button type="button" class="mp-mode-card" data-mode="coop_wave">
+            <div class="mp-mode-title">🤝 Co-op 協力ウェーブ</div>
+            <div class="mp-mode-meta">1〜6人 / 協力サバイバル / 味方10秒復活</div>
+            <div class="mp-mode-desc">仲間と協力して強化された敵ウェーブとボスを攻略。全員ダウンで終了</div>
+          </button>
+          <button type="button" class="mp-mode-card raid-card" data-mode="event_boss">
+            <div class="mp-mode-title">👑 イベント：超強ボス討伐</div>
+            <div class="mp-mode-meta">ソロ・マルチ対応 / 3フェーズ / 初期¥1,200</div>
+            <div class="mp-mode-desc">超巨大レイドボス「APEX OVERLORD」と決戦！準備時間に強化して挑め</div>
+          </button>
+        </div>
+
+        <div class="mp-action-columns">
+          <div class="mp-action-box">
+            <h4>ルームを作成する（ホスト）</h4>
+            <p>選んだモードでルームを作成し、招待コードを発行します</p>
+            <div class="mp-host-btns">
+              <button type="button" id="mp-create-btn" class="cyber-btn compact-btn">ルームを作成</button>
+              <button type="button" id="mp-solo-event-btn" class="cyber-btn secondary-btn compact-btn">👑 ソロで超強ボス挑戦</button>
+            </div>
+          </div>
+          <div class="mp-action-box">
+            <h4>ルームに参加する（ゲスト）</h4>
+            <p>ホストから共有された6桁のルームコードを入力してください</p>
+            <div class="mp-join-row">
+              <input type="text" id="mp-join-code" maxlength="10" placeholder="例: K7P4M9">
+              <button type="button" id="mp-join-btn" class="cyber-btn compact-btn">参加する</button>
+            </div>
+          </div>
+        </div>
+        <div id="mp-setup-status" class="mp-status-msg"></div>
+      </div>
+
+      <!-- Room Lobby View (once connected as host or guest) -->
+      <div id="mp-room-view" class="hidden">
+        <div class="mp-room-top">
+          <div class="mp-code-panel">
+            <span class="mp-code-label">ROOM CODE（このコードを仲間に共有）</span>
+            <div class="mp-code-value-row">
+              <strong id="mp-room-code-display">------</strong>
+              <button type="button" id="mp-copy-code-btn" class="mini-toggle-btn">📋 コピー</button>
+            </div>
+          </div>
+          <div class="mp-room-mode-panel">
+            <span class="mp-code-label">選択中モード</span>
+            <select id="mp-lobby-mode-select">
+              <option value="pvp_dm">⚔️ PvP デスマッチ（10キル先取）</option>
+              <option value="pvp_duel">🏆 PvP ラウンド制デュエル（5本先取）</option>
+              <option value="coop_wave">🤝 Co-op 協力ウェーブ</option>
+              <option value="event_boss">👑 イベント：超強ボス討伐</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="mp-section-label">参加プレイヤー (<span id="mp-player-count">1</span> / 6)</div>
+        <div id="mp-player-list" class="mp-player-list"></div>
+        <div id="mp-lobby-status" class="mp-status-msg"></div>
+
+        <div class="mp-lobby-footer">
+          <button type="button" id="mp-leave-btn" class="cyber-btn secondary-btn compact-btn">ルームを退出</button>
+          <button type="button" id="mp-start-match-btn" class="cyber-btn compact-btn">🚀 出撃開始 (START MATCH)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Match Result / Raid Victory Overlay -->
+  <div id="victory-overlay" class="overlay hidden">
+    <div class="menu-card victory-card">
+      <div id="victory-badge" class="cyber-badge">MATCH COMPLETE</div>
+      <h1 id="victory-title" class="game-title">VICTORY</h1>
+      <p id="victory-subtitle" class="subtitle"></p>
+      <div id="victory-scoreboard" class="scoreboard-rows victory-board"></div>
+      <div class="menu-buttons">
+        <button type="button" id="victory-lobby-btn" class="cyber-btn">ロビーに戻る</button>
+        <button type="button" id="victory-title-btn" class="cyber-btn secondary-btn">タイトルに戻る</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+  <script src="multiplayer.js"></script>
+</body>
+</html>
