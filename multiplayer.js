@@ -38,10 +38,10 @@
   ];
 
   const MODE_LABELS = {
-    pvp_dm: '⚔️ PvP デスマッチ',
-    pvp_duel: '🏆 PvP デュエル',
-    coop_wave: '🤝 Co-op 協力ウェーブ',
-    event_boss: '👑 イベント：超強ボス討伐'
+    pvp_dm: 'PvP デスマッチ',
+    pvp_duel: 'PvP デュエル',
+    coop_wave: 'Co-op 協力ウェーブ',
+    event_boss: '超強ボス討伐'
   };
 
   function generateRoomCode() {
@@ -102,47 +102,35 @@
       roughness: 0.35,
       metalness: 0.65
     });
-    const headMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colorInfo.hex).lerp(new THREE.Color(0xffffff), 0.35),
-      emissive: colorInfo.hex,
-      emissiveIntensity: 0.85,
-      roughness: 0.2,
-      metalness: 0.7
-    });
-    const visorMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const gunMat = new THREE.MeshStandardMaterial({ color: 0x222c3c, metalness: 0.8, roughness: 0.3 });
+    // Invisible hit volumes (body / head) — the visible model is a single seamless box
+    const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false });
 
-    function addHitPart(geo, mat, x, y, z, isHead) {
-      const m = new THREE.Mesh(geo, mat);
+    function addHitPart(geo, x, y, z, isHead) {
+      const m = new THREE.Mesh(geo, hitBoxMat);
       m.position.set(x, y, z);
-      m.castShadow = true;
       m.userData = { remotePlayerId: playerId, isHead };
       group.add(m);
       hitMeshes.push(m);
       return m;
     }
 
-    // Legs & Torso (total feet-to-neck ~1.55m)
-    addHitPart(new THREE.BoxGeometry(0.32, 0.78, 0.32), bodyMat, -0.22, 0.39, 0, false);
-    addHitPart(new THREE.BoxGeometry(0.32, 0.78, 0.32), bodyMat, 0.22, 0.39, 0, false);
-    addHitPart(new THREE.BoxGeometry(0.86, 0.82, 0.48), bodyMat, 0, 1.18, 0, false);
+    // Simple cuboid avatar (feet 0 .. top 2.25)
+    const visual = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.25, 0.55), bodyMat);
+    visual.position.set(0, 1.125, 0);
+    visual.castShadow = true;
+    visual.raycast = () => {};
+    group.add(visual);
 
-    // Shoulder pads & weapon prop (facing -Z to match player yaw convention)
-    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 0.78), gunMat);
-    gun.position.set(0.46, 1.24, -0.35);
-    group.add(gun);
-
-    // Glowing collar + distinct Head unit (y = 1.62 .. 2.25)
-    addHitPart(new THREE.BoxGeometry(0.62, 0.56, 0.58), headMat, 0, 1.92, 0, true);
-    const visor = addHitPart(new THREE.BoxGeometry(0.54, 0.16, 0.08), visorMat, 0, 1.96, -0.29, true);
-    visor.castShadow = false;
-
-    const headEdge = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.65, 0.59, 0.61)),
-      new THREE.LineBasicMaterial({ color: 0xffffff })
+    const outline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.81, 2.26, 0.56)),
+      new THREE.LineBasicMaterial({ color: colorInfo.hex })
     );
-    headEdge.position.set(0, 1.92, 0);
-    group.add(headEdge);
+    outline.position.set(0, 1.125, 0);
+    group.add(outline);
+
+    // Body: 0 .. 1.62, Head (critical): 1.62 .. 2.25
+    addHitPart(new THREE.BoxGeometry(0.8, 1.62, 0.55), 0, 0.81, 0, false);
+    addHitPart(new THREE.BoxGeometry(0.8, 0.63, 0.55), 0, 1.935, 0, true);
 
     // Nameplate + HP bar above head
     const plate = createNameplateSprite(name, colorInfo.css);
@@ -238,6 +226,7 @@
       const savedName = storageGet('cyber_arena_player_name');
       const nameInput = document.getElementById('mp-player-name');
       if (savedName && !nameInput.value) nameInput.value = savedName;
+      if (!this.inLobby) this.showSetupStep('choose');
       this.updateLobbyView();
     },
 
@@ -261,7 +250,7 @@
 
     createRoom() {
       if (typeof Peer === 'undefined') {
-        this.setStatus('mp-setup-status', 'PeerJSの読み込みに失敗しました。オフライン環境では「ソロで超強ボス挑戦」をご利用ください。', true);
+        this.setStatus('mp-setup-status', 'PeerJSの読み込みに失敗しました。オフライン環境では「1人でボスに挑戦」をご利用ください。', true);
         return;
       }
       this.disconnectAndReset();
@@ -344,7 +333,7 @@
           this.disconnectAndReset();
           if (wasActive) {
             quitToTitle();
-            showAnnouncement('⚠️ ホストとの接続が切断されました');
+            showAnnouncement('ホストとの接続が切断されました');
           } else {
             this.openLobbyModal();
             this.setStatus('mp-setup-status', 'ホストとの接続が切れました。', true);
@@ -469,6 +458,19 @@
       });
     },
 
+    // Setup sub-steps: 'choose' -> 'create' | 'join'
+    showSetupStep(step) {
+      ['choose', 'create', 'join'].forEach(name => {
+        const el = document.getElementById(`mp-step-${name}`);
+        if (el) el.classList.toggle('hidden', name !== step);
+      });
+      this.setStatus('mp-setup-status', '');
+      if (step === 'join') {
+        const input = document.getElementById('mp-join-code');
+        if (input) setTimeout(() => input.focus(), 0);
+      }
+    },
+
     updateLobbyView() {
       const setupView = document.getElementById('mp-setup-view');
       const roomView = document.getElementById('mp-room-view');
@@ -490,7 +492,19 @@
       if (this.isHost) {
         const needsTwo = this.isPvP() && this.players.size < 2;
         startBtn.disabled = needsTwo;
-        startBtn.textContent = needsTwo ? '⏳ 対戦相手の参加待ち（2人〜）' : '🚀 出撃開始 (START MATCH)';
+        startBtn.textContent = needsTwo ? '対戦相手の参加を待っています（2人以上必要）' : 'ゲーム開始';
+      }
+
+      const guide = document.getElementById('mp-room-guide');
+      if (guide) {
+        if (this.isHost) {
+          const others = this.players.size - 1;
+          guide.innerHTML = others > 0
+            ? `<strong>${others}人が参加中。</strong>準備ができたら「ゲーム開始」を押してください`
+            : '<strong>下のルームコードを友だちに送ってください。</strong>友だちが「ルームに参加する」でコードを入力すると、ここに表示されます';
+        } else {
+          guide.innerHTML = '<strong>参加しました。</strong>ホストがゲームを開始するまでお待ちください';
+        }
       }
 
       document.getElementById('mp-player-count').textContent = String(this.players.size);
@@ -566,7 +580,7 @@
 
       // Kick off mode-specific host logic
       if (this.mode === 'pvp_dm') {
-        showAnnouncement(`⚔️ DEATHMATCH START! (${DM_TARGET_KILLS}キル先取)`);
+        showAnnouncement(`DEATHMATCH START! (${DM_TARGET_KILLS}キル先取)`);
         spawnHealthPickup(0, 0);
         this.broadcastPickup(0, 0);
       } else if (this.mode === 'pvp_duel') {
@@ -671,7 +685,7 @@
       game.enemiesRemainingToSpawn = 0;
       sfx.setBgmIntensity(false);
       document.getElementById('shop-prompt').classList.remove('hidden');
-      const msg = '👑 EVENT RAID // 準備時間15秒！[B]で¥1,200分の強化を購入（[N]で即開始）';
+      const msg = 'EVENT RAID // 準備時間15秒！[B]で¥1,200分の強化を購入（[N]で即開始）';
       showAnnouncement(msg);
       this.sendToAll({ type: 'event_prep', timer: 15.0, msg });
     },
@@ -688,7 +702,7 @@
       spawnEnemy('raidBoss');
       spawnEnemy('runner', true);
       spawnEnemy('runner', true);
-      const msg = '👑 APEX OVERLORD 降臨 // PHASE 1: SIEGE PROTOCOL!';
+      const msg = 'APEX OVERLORD 降臨 // PHASE 1: SIEGE PROTOCOL!';
       showAnnouncement(msg);
       sfx.playExplosion();
       game.shakeIntensity = 0.45;
@@ -713,7 +727,7 @@
       updateBossHUD();
 
       const elapsed = ((performance.now() - this.matchStartTime) / 1000).toFixed(1);
-      const title = '👑 RAID CLEARED!';
+      const title = 'RAID CLEARED!';
       const subtitle = `APEX OVERLORD 討伐完了！ クリアタイム: ${elapsed}秒`;
       this.endMatch(true, title, subtitle);
     },
@@ -749,7 +763,7 @@
       }
 
       this.respawnLocalAt(spawns[this.localId]);
-      const msg = `🏆 ROUND ${roundNum} // FIGHT! (${DUEL_TARGET_ROUNDS}本先取)`;
+      const msg = `ROUND ${roundNum} // FIGHT! (${DUEL_TARGET_ROUNDS}本先取)`;
       showAnnouncement(msg);
       sfx.setBgmIntensity(true);
 
@@ -775,7 +789,7 @@
         this.duelPhase = 'over';
         this.endMatch(
           winner.id === this.localId,
-          `🏆 ${winner.name} WIN!`,
+          `${winner.name} WIN!`,
           `デュエル決着！（${winner.roundsWon}勝先取）`
         );
         return;
@@ -795,7 +809,7 @@
       updateTopHUD();
 
       const msg = winner
-        ? `🏆 ROUND ${this.duelRound} 勝者: ${winner.name}! ([B]ショップで強化 / [N]準備完了)`
+        ? `ROUND ${this.duelRound} 勝者: ${winner.name}! ([B]ショップで強化 / [N]準備完了)`
         : `ROUND ${this.duelRound} 引き分け! ([B]ショップで強化)`;
       showAnnouncement(msg);
       document.getElementById('shop-prompt').classList.remove('hidden');
@@ -1146,7 +1160,7 @@
               this.sendToPeer(attackerId, { type: 'bonus_credits', amount: 75 });
             }
           }
-          addKillFeed(`${killer.name} ➔ ${victim.name}`, isHead, this.mode === 'pvp_duel' ? 75 : 0, 1);
+          addKillFeed(`${killer.name} → ${victim.name}`, isHead, this.mode === 'pvp_duel' ? 75 : 0, 1);
           this.sendToAll({
             type: 'player_killed',
             victimId,
@@ -1161,7 +1175,7 @@
           if (this.mode === 'pvp_dm' && killer.kills >= DM_TARGET_KILLS) {
             this.endMatch(
               killer.id === this.localId,
-              `🏆 ${killer.name} WIN!`,
+              `${killer.name} WIN!`,
               `デスマッチ制覇！（${killer.kills} KILLS）`
             );
             return;
@@ -1337,7 +1351,7 @@
       } else {
         if (game.inShop) closeShop();
         this.sendToHost({ type: 'ready_next' });
-        showAnnouncement('✔ 準備完了をホストに通知しました');
+        showAnnouncement('準備完了をホストに通知しました');
       }
     },
 
@@ -1420,7 +1434,7 @@
           .filter(p => !p.isHost)
           .every(p => p.readyNext);
         if (allGuestsReady && this.players.size > 1) {
-          showAnnouncement('✔ 全員準備完了！[N] で即開始できます');
+          showAnnouncement('全員準備完了！[N] で即開始できます');
         }
       } else if (data.type === 'fx_tracer') {
         createBulletTracer(
@@ -1489,7 +1503,7 @@
       } else if (data.type === 'player_killed') {
         this.applyScores(data.scores);
         if (data.attackerName) {
-          addKillFeed(`${data.attackerName} ➔ ${data.victimName}`, data.isHead, 0, 1);
+          addKillFeed(`${data.attackerName} → ${data.victimName}`, data.isHead, 0, 1);
         } else {
           addKillFeed(`${data.victimName} がダウン`, false, 0, 1);
         }
@@ -2016,6 +2030,13 @@
     });
   });
 
+  document.querySelectorAll('#mp-setup-view [data-goto]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      mp.showSetupStep(btn.dataset.goto);
+    });
+  });
+
   document.getElementById('mp-create-btn').addEventListener('click', () => mp.createRoom());
   document.getElementById('mp-join-btn').addEventListener('click', () => mp.joinRoom());
   document.getElementById('mp-solo-event-btn').addEventListener('click', () => mp.startSoloEventBoss());
@@ -2042,6 +2063,7 @@
 
   document.getElementById('mp-leave-btn').addEventListener('click', () => {
     mp.disconnectAndReset();
+    mp.showSetupStep('choose');
     mp.updateLobbyView();
     mp.setStatus('mp-setup-status', 'ルームを退出しました。');
   });

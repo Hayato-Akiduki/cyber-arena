@@ -1466,7 +1466,7 @@ const ENEMY_TYPES = {
     isBoss: true
   },
   raidBoss: {
-    name: '👑 APEX OVERLORD',
+    name: 'APEX OVERLORD',
     hp: 4500,
     speed: 5.4,
     damage: 36,
@@ -1604,13 +1604,12 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
   const s = cfg.scale * (isElite ? 1.15 : 1);
   const hitMeshes = [];
 
-  // Electronic style: dark circuit torso with a brighter, framed critical head unit, crit seam band, visor, and LED eyes.
+  // Simple style: each enemy is one seamless box; the upper part is an invisible headshot zone.
   // Types differ by color and silhouette (box proportions, floating cube for the drone).
   const baseGlow = isElite ? 1.6 : 1.1;
   const shellMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(bodyColor).lerp(new THREE.Color(0x05070f), 0.85),
-    emissive: bodyColor,
-    emissiveMap: ENEMY_CIRCUIT_TEX,
+    emissive: new THREE.Color(bodyColor).multiplyScalar(0.6),
     emissiveIntensity: baseGlow * 0.9,
     roughness: 0.35,
     metalness: 0.65
@@ -1625,17 +1624,7 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     roughness: 0.22,
     metalness: 0.75
   });
-  const seamMat = new THREE.MeshBasicMaterial({
-    color: isElite || cfg.isBoss ? 0xffdd55 : new THREE.Color(bodyColor).lerp(new THREE.Color(0xffffff), 0.68)
-  });
-  const visorMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(0x050a14),
-    transparent: true,
-    opacity: 0.88
-  });
   const edgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(bodyColor).lerp(new THREE.Color(0x8899bb), 0.2) });
-  const headEdgeMat = new THREE.LineBasicMaterial({ color: isElite || cfg.isBoss ? 0xffee77 : 0xffffff });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: isElite || cfg.isBoss ? 0xfff5aa : 0xffffff });
 
   // Squash/hop animation moves this inner group; the outer group keeps position + facing
   const bodyGroup = new THREE.Group();
@@ -1650,73 +1639,32 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     return m;
   }
 
-  // Visor band + two glowing LED eyes on the front (+z) face of the head unit
-  function addEyes(ey, w, headH, faceZ) {
-    const visor = addPart(
-      new THREE.BoxGeometry(w * 0.82, headH * 0.34, 0.04),
-      visorMat,
-      0,
-      ey,
-      faceZ + 0.015,
-      true
-    );
-    visor.castShadow = false;
-    [-1, 1].forEach(side => {
-      const eye = addPart(new THREE.SphereGeometry(w * 0.115, 16, 12), eyeMat, side * w * 0.23, ey, faceZ + 0.032, true);
-      eye.scale.set(0.85, 1.25, 0.28);
-    });
-  }
+  // Invisible hit volumes: the visible model is a single seamless box, while
+  // headshot detection still uses separate (non-rendered) head/body boxes.
+  const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false });
 
-  // Distinct body (lower) and framed critical head (upper) separated by a bright neck/crit seam band
-  function addBox(w, h, d, baseY, headFrac, isHoverCube = false) {
+  // One plain box (cuboid / cube). Upper `headFrac` of its height counts as the critical head zone.
+  function addBox(w, h, d, baseY, headFrac) {
     const headH = h * headFrac;
     const bodyH = h - headH;
-    const headW = isHoverCube ? w : w * 0.9;
-    const headD = isHoverCube ? d : d * 0.9;
-    const seamY = baseY + bodyH;
 
-    // Lower torso / chassis
-    addPart(new THREE.BoxGeometry(w, bodyH, d), shellMat, 0, baseY + bodyH / 2, 0, false);
-    const bodyOutline = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(w * 1.01, bodyH * 1.01, d * 1.01)),
+    const visual = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), shellMat);
+    visual.position.y = baseY + h / 2;
+    visual.castShadow = true;
+    visual.raycast = () => {};
+    bodyGroup.add(visual);
+
+    const outline = new THREE.LineSegments(
+      new THREE.EdgesGeometry(new THREE.BoxGeometry(w * 1.01, h * 1.01, d * 1.01)),
       edgeMat
     );
-    bodyOutline.position.y = baseY + bodyH / 2;
-    bodyGroup.add(bodyOutline);
+    outline.position.y = baseY + h / 2;
+    bodyGroup.add(outline);
 
-    // Bright horizontal crit-boundary collar/seam band marking exactly where headshots begin
-    const seamH = Math.max(0.06, h * 0.035);
-    const seam = addPart(
-      new THREE.BoxGeometry(Math.max(w, headW) * 1.04, seamH, Math.max(d, headD) * 1.04),
-      seamMat,
-      0,
-      seamY,
-      0,
-      true
-    );
-    seam.castShadow = false;
-
-    // Upper critical head unit (distinct material + high-contrast crit frame)
-    addPart(new THREE.BoxGeometry(headW, headH, headD), headMat, 0, seamY + headH / 2, 0, true);
-    const headOutline = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(headW * 1.02, headH * 1.02, headD * 1.02)),
-      headEdgeMat
-    );
-    headOutline.position.y = seamY + headH / 2;
-    bodyGroup.add(headOutline);
-
-    // Top critical core beacon strip so the head is also easy to read from elevated platforms or behind
-    const crown = addPart(
-      new THREE.BoxGeometry(headW * 0.52, Math.max(0.06, headH * 0.12), headD * 0.52),
-      seamMat,
-      0,
-      seamY + headH + Math.max(0.03, headH * 0.05),
-      0,
-      true
-    );
-    crown.castShadow = false;
-
-    addEyes(seamY + headH * 0.5, headW, headH, headD / 2);
+    const bodyHit = addPart(new THREE.BoxGeometry(w, bodyH, d), hitBoxMat, 0, baseY + bodyH / 2, 0, false);
+    const headHit = addPart(new THREE.BoxGeometry(w, headH, d), hitBoxMat, 0, baseY + bodyH + headH / 2, 0, true);
+    bodyHit.castShadow = false;
+    headHit.castShadow = false;
   }
 
   // width, height, depth (before scale); types differ by color and silhouette
@@ -1733,11 +1681,11 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
   if (hovers) {
     // Small floating cube: upper half is the critical spot
     const size = 1.0 * s;
-    addBox(size, size, size, 0.95 * s, 0.5, true);
+    addBox(size, size, size, 0.95 * s, 0.5);
     enemyHeight = 1.95 * s;
   } else {
     const shape = SHAPES[typeKey] || SHAPES.grunt;
-    addBox(shape.w * s, shape.h * s, shape.d * s, 0, 0.4, false);
+    addBox(shape.w * s, shape.h * s, shape.d * s, 0, 0.4);
     enemyHeight = shape.h * s;
   }
 
@@ -1789,7 +1737,7 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
   const enemyObj = {
     id: (opts && opts.id) || nextEnemyId++,
     typeKey,
-    name: isElite ? `★ELITE ${cfg.name}` : cfg.name,
+    name: isElite ? `ELITE ${cfg.name}` : cfg.name,
     isElite,
     group,
     hitMeshes: hitMeshes.map(h => h.mesh),
@@ -2070,7 +2018,7 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyM') {
     const isOn = sfx.toggleBgmMute();
     updateBgmMuteUI();
-    showAnnouncement(isOn ? '🎵 BGM: ON' : '🔇 BGM: OFF');
+    showAnnouncement(isOn ? 'BGM: ON' : 'BGM: OFF');
     saveSettings();
     return;
   }
@@ -2609,7 +2557,7 @@ function addKillFeed(enemyName, isHs, credits, comboMult = 1.0) {
   const item = document.createElement('div');
   item.className = 'kill-item' + (isHs ? ' hs' : '');
   const comboTag = comboMult > 1.0 ? ` [x${comboMult.toFixed(2)}]` : '';
-  item.textContent = `${isHs ? '🎯 HEADSHOT! ' : '撃破: '}${enemyName}${comboTag} (+¥${credits})`;
+  item.textContent = `${isHs ? 'HEADSHOT! ' : '撃破: '}${enemyName}${comboTag} (+¥${credits})`;
   feed.appendChild(item);
   setTimeout(() => item.remove(), 3200);
 }
@@ -2623,7 +2571,7 @@ function updateBossHUD() {
   }
   container.classList.remove('hidden');
   const phaseTag = boss.isRaidBoss ? ` [PHASE ${boss.bossPhase || 1}/3]` : '';
-  document.getElementById('boss-name').textContent = `${boss.isRaidBoss ? '' : '⚠️ '}${boss.name}${phaseTag} // HP ${Math.max(0, Math.ceil(boss.hp)).toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
+  document.getElementById('boss-name').textContent = `${boss.name}${phaseTag} // HP ${Math.max(0, Math.ceil(boss.hp)).toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
   const pct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
   document.getElementById('boss-hp-fill').style.width = `${pct}%`;
 }
@@ -2652,13 +2600,13 @@ function startWave(waveNum) {
     c.active = true;
     c.elitesToSpawn = Math.min(getContractEliteCount(waveNum), totalWaveEnemies);
   }
-  const contractTag = c.active ? ' // ⚠️ CONTRACT ACTIVE' : '';
+  const contractTag = c.active ? ' // CONTRACT ACTIVE' : '';
 
   // Spawn OMEGA TITAN Boss every 5th wave
   let announce = `WAVE ${waveNum} // START!${contractTag}`;
   if (waveNum % 5 === 0) {
     spawnEnemy('boss');
-    announce = `⚠️ WAVE ${waveNum} // BOSS APPROACHING!${contractTag}`;
+    announce = `WAVE ${waveNum} // BOSS APPROACHING!${contractTag}`;
   }
   showAnnouncement(announce);
   updateTopHUD();
@@ -2799,7 +2747,7 @@ function revivePlayer() {
   p.reviveBlastPending = true;
 
   healPlayer(0);
-  showAnnouncement('💠 REVIVE CHIP ACTIVATED! 💠');
+  showAnnouncement('REVIVE CHIP ACTIVATED!');
   updateStatusTags();
 }
 
@@ -2833,7 +2781,7 @@ function triggerGameOver() {
   const isNewBest = game.score > game.runStartBest;
   const badge = document.getElementById('gameover-record-badge');
   if (isNewBest) {
-    badge.textContent = '🏆 NEW HIGH SCORE!';
+    badge.textContent = 'NEW HIGH SCORE!';
     badge.className = 'record-badge new';
   } else {
     const bestText = `ハイスコア ${game.bestScore.toLocaleString()}`;
@@ -3067,7 +3015,7 @@ function updatePlayer(dt) {
     moveSpeed = 24.5 * p.moveSpeedMult;
     p.vel.x = p.slideDir.x * moveSpeed;
     p.vel.z = p.slideDir.z * moveSpeed;
-    stateLabel = '⚡ SLIDING';
+    stateLabel = 'SLIDING';
     if (p.slideTimer <= 0) p.isSliding = false;
   } else if (!p.onGround && p.airSlideBoost) {
     // Preserve slide-jump momentum in mid-air with gentle directional steering
@@ -3077,17 +3025,17 @@ function updatePlayer(dt) {
     const steerRate = moveInput.lengthSq() > 0 ? Math.min(1, dt * 1.6) : Math.min(1, dt * 0.4);
     p.vel.x += (steerTargetX - p.vel.x) * steerRate;
     p.vel.z += (steerTargetZ - p.vel.z) * steerRate;
-    stateLabel = '⚡ SLIDE JUMP';
+    stateLabel = 'SLIDE JUMP';
   } else {
     if (p.isSprinting) {
       moveSpeed *= 1.52;
       p.stamina = Math.max(0, p.stamina - 22 * dt);
-      stateLabel = '🏃 SPRINTING';
+      stateLabel = 'SPRINTING';
     } else {
       p.stamina = Math.min(p.maxStamina, p.stamina + 26 * dt);
       if (p.isAds) {
         moveSpeed *= 0.65;
-        stateLabel = '🎯 AIMING (ADS)';
+        stateLabel = 'AIMING (ADS)';
       }
     }
     p.vel.x = moveInput.x * moveSpeed;
@@ -3095,7 +3043,7 @@ function updatePlayer(dt) {
   }
 
   if (!p.onGround && !p.airSlideBoost) {
-    stateLabel = '🚀 AIRBORNE';
+    stateLabel = 'AIRBORNE';
   }
   if (stateLabel !== hudCache.moveState) {
     hudCache.moveState = stateLabel;
@@ -3435,7 +3383,7 @@ function updateEnemiesAndProjectiles(dt) {
           e.shellMat.emissive.setHex(0xff5500);
           e.headMat.emissive.setHex(0xffdd44);
           if (e.auraRing) e.auraRing.material.color.setHex(0xff4400);
-          const msg = '⚠️ PHASE 2 // OVERDRIVE BARRAGE!';
+          const msg = 'PHASE 2 // OVERDRIVE BARRAGE!';
           showAnnouncement(msg);
           sfx.playExplosion();
           game.shakeIntensity = Math.min(0.6, game.shakeIntensity + 0.35);
@@ -3451,7 +3399,7 @@ function updateEnemiesAndProjectiles(dt) {
           e.shellMat.emissive.setHex(0xff0044);
           e.headMat.emissive.setHex(0xffffff);
           if (e.auraRing) e.auraRing.material.color.setHex(0xff0055);
-          const msg = '☠️ FINAL PHASE // APOCALYPSE CORE!';
+          const msg = 'FINAL PHASE // APOCALYPSE CORE!';
           showAnnouncement(msg);
           sfx.playExplosion();
           game.shakeIntensity = Math.min(0.6, game.shakeIntensity + 0.45);
@@ -4037,10 +3985,10 @@ function updateStatusTags() {
   const p = game.player;
   const c = game.contract;
   HUD.reviveTag.classList.toggle('hidden', p.reviveTokens <= 0 && p.invulnTimer <= 0);
-  HUD.reviveTag.textContent = p.invulnTimer > 0 ? '💠 INVULNERABLE' : `💠 REVIVE x${p.reviveTokens}`;
+  HUD.reviveTag.textContent = p.invulnTimer > 0 ? 'INVULNERABLE' : `REVIVE x${p.reviveTokens}`;
 
   HUD.contractTag.classList.toggle('hidden', !c.pending && !c.active);
-  HUD.contractTag.textContent = c.active ? '⚠️ CONTRACT ACTIVE' : '⚠️ CONTRACT: NEXT WAVE';
+  HUD.contractTag.textContent = c.active ? 'CONTRACT ACTIVE' : 'CONTRACT: NEXT WAVE';
 }
 
 function updateWeaponHUD() {
@@ -4059,22 +4007,22 @@ function getUpgradeCost(key) {
 }
 
 const SHOP_CATEGORIES = [
-  { id: 'offense', title: '⚔️ 火力・武器強化', keys: ['dmg', 'firerate', 'overclock'] },
-  { id: 'defense', title: '🛡️ 生存・機動強化', keys: ['maxhp', 'speed', 'regen'] },
-  { id: 'tactical', title: '⚡ 補給・戦術', keys: ['heal', 'revive', 'contract'] }
+  { id: 'offense', title: '火力・武器強化', keys: ['dmg', 'firerate', 'overclock'] },
+  { id: 'defense', title: '生存・機動強化', keys: ['maxhp', 'speed', 'regen'] },
+  { id: 'tactical', title: '補給・戦術', keys: ['heal', 'revive', 'contract'] }
 ];
 const SHOP_ORDER = SHOP_CATEGORIES.flatMap(cat => cat.keys);
 
 const SHOP_META = {
-  dmg: { icon: '🔥', title: '高出力バレル', desc: '全武器とグレネードの攻撃力を強化' },
-  firerate: { icon: '⚡', title: '高速トリガー＆装填', desc: '連射速度・リロード・グレネード冷却を短縮' },
-  overclock: { icon: '♾️', title: 'オーバークロック', desc: '上限なしで全攻撃力を+4%（価格は毎回1.4倍）' },
-  maxhp: { icon: '🛡️', title: 'ナノアーマー増設', desc: '最大HPを+30増やし、その場でHPを50回復' },
-  speed: { icon: '👟', title: 'オーバードライブ脚部', desc: '歩行・ダッシュ・スライディング速度を強化' },
-  regen: { icon: '💚', title: 'オートリペア回路', desc: '戦闘中もHPが自動で少しずつ回復する' },
-  heal: { icon: '🩹', title: '緊急メディキット', desc: 'HPを100%まで即座に全回復（購入ごとに値上がり）' },
-  revive: { icon: '💠', title: '復活チップ', desc: '死亡時にHP50%で復活＆周囲を衝撃波で吹き飛ばす' },
-  contract: { icon: '⚠️', title: 'ハイリスク契約', desc: '' }
+  dmg: { icon: '', title: '高出力バレル', desc: '全武器とグレネードの攻撃力を強化' },
+  firerate: { icon: '', title: '高速トリガー＆装填', desc: '連射速度・リロード・グレネード冷却を短縮' },
+  overclock: { icon: '', title: 'オーバークロック', desc: '上限なしで全攻撃力を+4%（価格は毎回1.4倍）' },
+  maxhp: { icon: '', title: 'ナノアーマー増設', desc: '最大HPを+30増やし、その場でHPを50回復' },
+  speed: { icon: '', title: 'オーバードライブ脚部', desc: '歩行・ダッシュ・スライディング速度を強化' },
+  regen: { icon: '', title: 'オートリペア回路', desc: '戦闘中もHPが自動で少しずつ回復する' },
+  heal: { icon: '', title: '緊急メディキット', desc: 'HPを100%まで即座に全回復（購入ごとに値上がり）' },
+  revive: { icon: '', title: '復活チップ', desc: '死亡時にHP50%で復活＆周囲を衝撃波で吹き飛ばす' },
+  contract: { icon: '', title: 'ハイリスク契約', desc: '' }
 };
 
 function getShopItemState(key) {
@@ -4221,7 +4169,7 @@ function renderShop(justBoughtKey = null) {
         <div class="shop-item-top">
           <div class="shop-item-title-wrap">
             <span class="shop-key-badge">${hotkey}</span>
-            <span class="shop-item-name">${state.meta.icon} ${state.meta.title}</span>
+            <span class="shop-item-name">${state.meta.title}</span>
           </div>
           ${state.levelText ? `<span class="shop-item-lvl">${state.levelText}</span>` : ''}
         </div>
@@ -4293,7 +4241,7 @@ function toggleShop() {
   if (game.inShop) {
     closeShop();
   } else if (!game.intermission) {
-    showAnnouncement('🔒 ショップはウェーブ間のインターミッション中のみ利用可能');
+    showAnnouncement('ショップはウェーブ間のインターミッション中のみ利用可能');
   } else {
     openShop();
   }
@@ -4523,7 +4471,7 @@ const bgmMuteBtn = document.getElementById('bgm-mute-btn');
 const invertYBtn = document.getElementById('invert-y-btn');
 
 function updateBgmMuteUI() {
-  bgmMuteBtn.textContent = sfx.bgmMuted ? '🔇 MUTE' : '🔊 ON';
+  bgmMuteBtn.textContent = sfx.bgmMuted ? 'MUTE' : 'ON';
   bgmMuteBtn.classList.toggle('muted', sfx.bgmMuted);
 }
 

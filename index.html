@@ -49,7 +49,7 @@
 
     <!-- Boss Health Bar (Top Center) -->
     <div id="boss-bar-container" class="hidden">
-      <div class="boss-title" id="boss-name">⚠️ OMEGA TITAN // BOSS</div>
+      <div class="boss-title" id="boss-name">OMEGA TITAN // BOSS</div>
       <div class="boss-hp-bg">
         <div id="boss-hp-fill"></div>
       </div>
@@ -132,8 +132,8 @@
     <!-- Bottom Left: Health, Shield, Stamina, Movement State -->
     <div id="bottom-left">
       <div id="move-state">WALKING</div>
-      <span id="revive-tag" class="status-tag hidden">💠 REVIVE x1</span>
-      <span id="contract-tag" class="status-tag contract hidden">⚠️ CONTRACT ACTIVE</span>
+      <span id="revive-tag" class="status-tag hidden">REVIVE x1</span>
+      <span id="contract-tag" class="status-tag contract hidden">CONTRACT ACTIVE</span>
       <div class="bar-group">
         <div class="bar-header">
           <span>HP</span>
@@ -145,7 +145,7 @@
       </div>
       <div class="bar-group">
         <div class="bar-header">
-          <span>STAMINA (DASH / SLIDE)</span>
+          <span>STAMINA</span>
           <span id="stamina-text">100%</span>
         </div>
         <div class="bar-bg small-bar">
@@ -154,7 +154,7 @@
       </div>
       <div class="bar-group">
         <div class="bar-header">
-          <span>PLASMA GRENADE [G / Q]</span>
+          <span>GRENADE [G]</span>
           <span id="grenade-text">READY</span>
         </div>
         <div class="bar-bg small-bar">
@@ -206,18 +206,20 @@
 
       <div class="features-grid">
         <div class="feature-item">
-          <div class="f-title">🔫 4種の武器＆グレネード</div>
+          <div class="f-title">4種の武器＆グレネード</div>
           <div class="f-desc">[1] AR / [2] ショットガン / [3] スナイパー / [4] プラズマランチャー。さらに [G / Q] で範囲爆発グレネード投擲！</div>
         </div>
         <div class="feature-item">
-          <div class="f-title">⚡ 爽快パルクールアクション</div>
+          <div class="f-title">爽快パルクールアクション</div>
           <div class="f-desc">[Shift] ダッシュ中に [C] で高速スライディング！ジャンプパッドを使った立体機動も可能！</div>
         </div>
         <div class="feature-item">
-          <div class="f-title">🎯 コンボ＆ボス戦＆強化</div>
+          <div class="f-title">コンボ＆ボス戦＆強化</div>
           <div class="f-desc">連続撃破でスコア＆報酬倍率UP！5ウェーブ毎に巨大ボスが出現。[B] ショップで武器・機体を自在に強化</div>
         </div>
       </div>
+
+      <p class="menu-controls">WASD 移動 / Shift ダッシュ / C スライド / Space ジャンプ / 右クリック ADS / R リロード / G グレネード / B ショップ / M BGM</p>
 
       <div class="settings-row">
         <div class="setting-item">
@@ -227,7 +229,7 @@
         <div class="setting-item">
           <label for="bgm-slider">BGM音量: <span id="bgm-val">70%</span></label>
           <input type="range" id="bgm-slider" min="0" max="100" step="5" value="70">
-          <button type="button" id="bgm-mute-btn" class="mini-toggle-btn" title="BGM ミュート切替 [M]">🔊 ON</button>
+          <button type="button" id="bgm-mute-btn" class="mini-toggle-btn" title="BGM ミュート切替 [M]">ON</button>
         </div>
         <div class="setting-item">
           <label for="sfx-slider">効果音: <span id="sfx-val">80%</span></label>
@@ -240,13 +242,13 @@
       </div>
 
       <div class="records-panel">
-        <div class="records-title">🏆 HIGH SCORES</div>
+        <div class="records-title">HIGH SCORES</div>
         <ol id="menu-records" class="records-list"></ol>
       </div>
 
       <div class="menu-buttons">
         <button id="start-btn" class="cyber-btn">MISSION START (ソロ出撃)</button>
-        <button id="multi-btn" class="cyber-btn multi-btn">🌐 マルチプレイ / イベントボス</button>
+        <button id="multi-btn" class="cyber-btn multi-btn">マルチプレイ</button>
         <button id="quit-btn" class="cyber-btn secondary-btn hidden">タイトルに戻る</button>
       </div>
     </div>
@@ -295,7 +297,6 @@
       </div>
 
       <div class="shop-footer">
-        <span class="shop-footer-hint">💡 カードクリック または [1-9] で購入</span>
         <div class="shop-footer-actions">
           <button id="resume-from-shop-btn" class="cyber-btn compact-btn">戦闘に戻る [B / ESC]</button>
           <button id="next-wave-shop-btn" class="cyber-btn secondary-btn compact-btn">次のウェーブを開始 [N]</button>
@@ -317,7 +318,7 @@
       </div>
       <div id="gameover-record-badge" class="record-badge"></div>
       <div class="records-panel">
-        <div class="records-title">🏆 HIGH SCORES</div>
+        <div class="records-title">HIGH SCORES</div>
         <ol id="gameover-records" class="records-list"></ol>
       </div>
       <button id="restart-btn" class="cyber-btn">RETRY MISSION</button>
@@ -329,9 +330,8 @@
     <div class="multi-card">
       <div class="multi-header">
         <div>
-          <div class="cyber-badge">P2P MULTIPLAYER &amp; EVENT RAID</div>
-          <h2>🌐 マルチプレイ / 特別モード ロビー</h2>
-          <p>サーバー起動不要（PeerJS / WebRTC）。ルームコードを共有して対戦・協力できます</p>
+          <h2>マルチプレイ</h2>
+          <p>友だちとルームコードを共有して、一緒に遊べます</p>
         </div>
         <button type="button" id="multi-close-btn" class="mini-toggle-btn off">✕ 閉じる</button>
       </div>
@@ -339,72 +339,92 @@
       <!-- Setup View (before creating or joining a room) -->
       <div id="mp-setup-view">
         <div class="mp-name-row">
-          <label for="mp-player-name">プレイヤー名:</label>
+          <label for="mp-player-name">あなたの名前</label>
           <input type="text" id="mp-player-name" maxlength="14" placeholder="CYBER_PILOT">
         </div>
 
-        <div class="mp-section-label">モード選択（ルーム作成時）</div>
-        <div id="mp-mode-grid" class="mp-mode-grid">
-          <button type="button" class="mp-mode-card active" data-mode="pvp_dm">
-            <div class="mp-mode-title">⚔️ PvP デスマッチ</div>
-            <div class="mp-mode-meta">1v1〜6人 / 10キル先取 / リスポーンあり</div>
-            <div class="mp-mode-desc">撃破数を競うハイスピードアリーナ対戦。中央の回復アイテムを奪い合え！</div>
-          </button>
-          <button type="button" class="mp-mode-card" data-mode="pvp_duel">
-            <div class="mp-mode-title">🏆 PvP ラウンド制デュエル</div>
-            <div class="mp-mode-meta">1v1〜6人 / 5本先取 / ラウンド間ショップ</div>
-            <div class="mp-mode-desc">リスポーンなしの真剣勝負。ラウンドごとに強化を買ってビルドで読み勝て！</div>
-          </button>
-          <button type="button" class="mp-mode-card" data-mode="coop_wave">
-            <div class="mp-mode-title">🤝 Co-op 協力ウェーブ</div>
-            <div class="mp-mode-meta">1〜6人 / 協力サバイバル / 味方10秒復活</div>
-            <div class="mp-mode-desc">仲間と協力して強化された敵ウェーブとボスを攻略。全員ダウンで終了</div>
-          </button>
-          <button type="button" class="mp-mode-card raid-card" data-mode="event_boss">
-            <div class="mp-mode-title">👑 イベント：超強ボス討伐</div>
-            <div class="mp-mode-meta">ソロ・マルチ対応 / 3フェーズ / 初期¥1,200</div>
-            <div class="mp-mode-desc">超巨大レイドボス「APEX OVERLORD」と決戦！準備時間に強化して挑め</div>
-          </button>
+        <!-- Step 1: choose what to do -->
+        <div id="mp-step-choose" class="mp-step">
+          <div class="mp-section-label">どうやって遊ぶ？</div>
+          <div class="mp-choice-grid">
+            <button type="button" class="mp-choice-card" data-goto="create">
+              <span class="mp-choice-title">ルームを作る</span>
+              <span class="mp-choice-desc">自分がホストになり、コードを友だちに送って招待します</span>
+            </button>
+            <button type="button" class="mp-choice-card" data-goto="join">
+              <span class="mp-choice-title">ルームに参加する</span>
+              <span class="mp-choice-desc">友だちから届いた6文字のコードを入力して参加します</span>
+            </button>
+            <button type="button" id="mp-solo-event-btn" class="mp-choice-card raid-choice">
+              <span class="mp-choice-title">1人でボスに挑戦</span>
+              <span class="mp-choice-desc">通信なしで、超強ボス「APEX OVERLORD」とすぐに戦います</span>
+            </button>
+          </div>
         </div>
 
-        <div class="mp-action-columns">
-          <div class="mp-action-box">
-            <h4>ルームを作成する（ホスト）</h4>
-            <p>選んだモードでルームを作成し、招待コードを発行します</p>
-            <div class="mp-host-btns">
-              <button type="button" id="mp-create-btn" class="cyber-btn compact-btn">ルームを作成</button>
-              <button type="button" id="mp-solo-event-btn" class="cyber-btn secondary-btn compact-btn">👑 ソロで超強ボス挑戦</button>
-            </div>
+        <!-- Step 2a: create a room -->
+        <div id="mp-step-create" class="mp-step hidden">
+          <button type="button" class="mp-back-btn" data-goto="choose">← 戻る</button>
+          <div class="mp-section-label">ステップ 1：モードを選ぶ</div>
+          <div id="mp-mode-grid" class="mp-mode-grid">
+            <button type="button" class="mp-mode-card active" data-mode="pvp_dm">
+              <div class="mp-mode-title">PvP デスマッチ</div>
+              <div class="mp-mode-meta">対戦 / 2〜6人 / 10キル先取</div>
+              <div class="mp-mode-desc">倒されても復活。先に10キルした人の勝ち</div>
+            </button>
+            <button type="button" class="mp-mode-card" data-mode="pvp_duel">
+              <div class="mp-mode-title">PvP デュエル</div>
+              <div class="mp-mode-meta">対戦 / 2〜6人 / 5ラウンド先取</div>
+              <div class="mp-mode-desc">復活なしのラウンド制。ラウンドの間にショップで強化</div>
+            </button>
+            <button type="button" class="mp-mode-card" data-mode="coop_wave">
+              <div class="mp-mode-title">Co-op 協力ウェーブ</div>
+              <div class="mp-mode-meta">協力 / 1〜6人</div>
+              <div class="mp-mode-desc">みんなで敵のウェーブを生き延びる。全員倒れたら終了</div>
+            </button>
+            <button type="button" class="mp-mode-card raid-card" data-mode="event_boss">
+              <div class="mp-mode-title">超強ボス討伐</div>
+              <div class="mp-mode-meta">協力 / 1〜6人 / 3フェーズ</div>
+              <div class="mp-mode-desc">巨大ボス「APEX OVERLORD」にみんなで挑む</div>
+            </button>
           </div>
-          <div class="mp-action-box">
-            <h4>ルームに参加する（ゲスト）</h4>
-            <p>ホストから共有された6桁のルームコードを入力してください</p>
-            <div class="mp-join-row">
-              <input type="text" id="mp-join-code" maxlength="10" placeholder="例: K7P4M9">
-              <button type="button" id="mp-join-btn" class="cyber-btn compact-btn">参加する</button>
-            </div>
+          <div class="mp-section-label">ステップ 2：ルームを作る</div>
+          <div class="mp-step-actions">
+            <button type="button" id="mp-create-btn" class="cyber-btn compact-btn">ルームを作成してコードを発行</button>
           </div>
         </div>
+
+        <!-- Step 2b: join a room -->
+        <div id="mp-step-join" class="mp-step hidden">
+          <button type="button" class="mp-back-btn" data-goto="choose">← 戻る</button>
+          <div class="mp-section-label">友だちから届いたルームコードを入力</div>
+          <div class="mp-join-row">
+            <input type="text" id="mp-join-code" maxlength="10" placeholder="例: K7P4M9" autocomplete="off">
+            <button type="button" id="mp-join-btn" class="cyber-btn compact-btn">参加する</button>
+          </div>
+        </div>
+
         <div id="mp-setup-status" class="mp-status-msg"></div>
       </div>
 
       <!-- Room Lobby View (once connected as host or guest) -->
       <div id="mp-room-view" class="hidden">
+        <div id="mp-room-guide" class="mp-room-guide"></div>
         <div class="mp-room-top">
           <div class="mp-code-panel">
-            <span class="mp-code-label">ROOM CODE（このコードを仲間に共有）</span>
+            <span class="mp-code-label">ルームコード</span>
             <div class="mp-code-value-row">
               <strong id="mp-room-code-display">------</strong>
-              <button type="button" id="mp-copy-code-btn" class="mini-toggle-btn">📋 コピー</button>
+              <button type="button" id="mp-copy-code-btn" class="mini-toggle-btn">コピー</button>
             </div>
           </div>
           <div class="mp-room-mode-panel">
-            <span class="mp-code-label">選択中モード</span>
+            <span class="mp-code-label">モード</span>
             <select id="mp-lobby-mode-select">
-              <option value="pvp_dm">⚔️ PvP デスマッチ（10キル先取）</option>
-              <option value="pvp_duel">🏆 PvP ラウンド制デュエル（5本先取）</option>
-              <option value="coop_wave">🤝 Co-op 協力ウェーブ</option>
-              <option value="event_boss">👑 イベント：超強ボス討伐</option>
+              <option value="pvp_dm">PvP デスマッチ（10キル先取）</option>
+              <option value="pvp_duel">PvP デュエル（5ラウンド先取）</option>
+              <option value="coop_wave">Co-op 協力ウェーブ</option>
+              <option value="event_boss">超強ボス討伐</option>
             </select>
           </div>
         </div>
@@ -415,7 +435,7 @@
 
         <div class="mp-lobby-footer">
           <button type="button" id="mp-leave-btn" class="cyber-btn secondary-btn compact-btn">ルームを退出</button>
-          <button type="button" id="mp-start-match-btn" class="cyber-btn compact-btn">🚀 出撃開始 (START MATCH)</button>
+          <button type="button" id="mp-start-match-btn" class="cyber-btn compact-btn">ゲーム開始</button>
         </div>
       </div>
     </div>

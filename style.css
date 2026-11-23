@@ -1345,7 +1345,7 @@ canvas#game-canvas {
 .shop-footer {
   flex-shrink: 0;
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
@@ -1937,6 +1937,100 @@ canvas#game-canvas {
   .mp-mode-grid,
   .mp-action-columns,
   .mp-player-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ===== Simplified HUD ===== */
+#bottom-right .controls-hint,
+#top-bar .hiscore-box {
+  display: none;
+}
+.menu-controls {
+  margin: 4px 0 14px;
+  font-size: 0.78rem;
+  color: rgba(200, 220, 240, 0.7);
+  letter-spacing: 0.02em;
+  line-height: 1.6;
+}
+
+/* ===== Multiplayer lobby: step flow ===== */
+.mp-choice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.mp-choice-card {
+  font: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+  color: #fff;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(0, 240, 255, 0.3);
+  border-radius: 6px;
+  padding: 18px 16px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+.mp-choice-card:hover {
+  border-color: var(--cyan);
+  background: rgba(0, 240, 255, 0.1);
+}
+.mp-choice-card.raid-choice {
+  border-color: rgba(255, 196, 0, 0.35);
+}
+.mp-choice-card.raid-choice:hover {
+  border-color: var(--yellow);
+  background: rgba(255, 196, 0, 0.1);
+}
+.mp-choice-title {
+  font-size: 17px;
+  font-weight: 900;
+}
+.mp-choice-desc {
+  font-size: 12px;
+  color: #a9b8cc;
+  line-height: 1.5;
+}
+.mp-back-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9ab;
+  background: none;
+  border: none;
+  padding: 0;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+.mp-back-btn:hover {
+  color: #fff;
+}
+.mp-step-actions {
+  display: flex;
+  gap: 8px;
+}
+#mp-step-join .mp-join-row input {
+  width: 200px;
+  font-size: 20px;
+  padding: 10px 12px;
+}
+.mp-room-guide {
+  font-size: 13px;
+  color: #cde;
+  line-height: 1.5;
+  background: rgba(255, 255, 255, 0.04);
+  border-left: 3px solid var(--cyan);
+  padding: 10px 14px;
+  margin-bottom: 14px;
+}
+.mp-room-guide strong {
+  color: #fff;
+}
+@media (max-width: 760px) {
+  .mp-choice-grid {
     grid-template-columns: 1fr;
   }
 }
