@@ -202,43 +202,12 @@
     <div class="menu-card">
       <div class="cyber-badge">TACTICAL ARENA FPS</div>
       <h1 class="game-title">CYBER <span>ARENA</span></h1>
-      <p class="subtitle">ウェーブ制3Dアリーナサバイバルシューター</p>
+      <p class="subtitle">ウェーブを生き延びる3Dアリーナシューター</p>
 
-      <div class="features-grid">
-        <div class="feature-item">
-          <div class="f-title">4種の武器＆グレネード</div>
-          <div class="f-desc">[1] AR / [2] ショットガン / [3] スナイパー / [4] プラズマランチャー。さらに [G / Q] で範囲爆発グレネード投擲！</div>
-        </div>
-        <div class="feature-item">
-          <div class="f-title">爽快パルクールアクション</div>
-          <div class="f-desc">[Shift] ダッシュ中に [C] で高速スライディング！ジャンプパッドを使った立体機動も可能！</div>
-        </div>
-        <div class="feature-item">
-          <div class="f-title">コンボ＆ボス戦＆強化</div>
-          <div class="f-desc">連続撃破でスコア＆報酬倍率UP！5ウェーブ毎に巨大ボスが出現。[B] ショップで武器・機体を自在に強化</div>
-        </div>
-      </div>
-
-      <p class="menu-controls">WASD 移動 / Shift ダッシュ / C スライド / Space ジャンプ / 右クリック ADS / R リロード / G グレネード / B ショップ / M BGM</p>
-
-      <div class="settings-row">
-        <div class="setting-item">
-          <label for="sens-slider">マウス感度: <span id="sens-val">1.0</span></label>
-          <input type="range" id="sens-slider" min="0.2" max="2.5" step="0.1" value="1.0">
-        </div>
-        <div class="setting-item">
-          <label for="bgm-slider">BGM音量: <span id="bgm-val">70%</span></label>
-          <input type="range" id="bgm-slider" min="0" max="100" step="5" value="70">
-          <button type="button" id="bgm-mute-btn" class="mini-toggle-btn" title="BGM ミュート切替 [M]">ON</button>
-        </div>
-        <div class="setting-item">
-          <label for="sfx-slider">効果音: <span id="sfx-val">80%</span></label>
-          <input type="range" id="sfx-slider" min="0" max="100" step="5" value="80">
-        </div>
-        <div class="setting-item">
-          <span>Y軸反転:</span>
-          <button type="button" id="invert-y-btn" class="mini-toggle-btn" title="視点の上下操作を反転">OFF</button>
-        </div>
+      <div class="menu-buttons menu-main-buttons">
+        <button id="start-btn" class="cyber-btn">ソロで遊ぶ</button>
+        <button id="multi-btn" class="cyber-btn multi-btn">マルチプレイ</button>
+        <button id="quit-btn" class="cyber-btn secondary-btn hidden">タイトルに戻る</button>
       </div>
 
       <div class="records-panel">
@@ -246,10 +215,42 @@
         <ol id="menu-records" class="records-list"></ol>
       </div>
 
-      <div class="menu-buttons">
-        <button id="start-btn" class="cyber-btn">MISSION START (ソロ出撃)</button>
-        <button id="multi-btn" class="cyber-btn multi-btn">マルチプレイ</button>
-        <button id="quit-btn" class="cyber-btn secondary-btn hidden">タイトルに戻る</button>
+      <div class="menu-folds">
+        <details class="menu-fold">
+          <summary>設定</summary>
+          <div class="settings-row">
+            <div class="setting-item">
+              <label for="sens-slider">マウス感度: <span id="sens-val">1.0</span></label>
+              <input type="range" id="sens-slider" min="0.2" max="2.5" step="0.1" value="1.0">
+            </div>
+            <div class="setting-item">
+              <label for="bgm-slider">BGM音量: <span id="bgm-val">70%</span></label>
+              <input type="range" id="bgm-slider" min="0" max="100" step="5" value="70">
+              <button type="button" id="bgm-mute-btn" class="mini-toggle-btn" title="BGM ミュート切替 [M]">ON</button>
+            </div>
+            <div class="setting-item">
+              <label for="sfx-slider">効果音: <span id="sfx-val">80%</span></label>
+              <input type="range" id="sfx-slider" min="0" max="100" step="5" value="80">
+            </div>
+            <div class="setting-item">
+              <span>Y軸反転:</span>
+              <button type="button" id="invert-y-btn" class="mini-toggle-btn" title="視点の上下操作を反転">OFF</button>
+            </div>
+          </div>
+        </details>
+        <details class="menu-fold">
+          <summary>操作方法</summary>
+          <dl class="controls-list">
+            <dt>移動</dt><dd>WASD</dd>
+            <dt>ジャンプ</dt><dd>Space</dd>
+            <dt>ダッシュ / スライディング</dt><dd>Shift / ダッシュ中に C</dd>
+            <dt>射撃 / 覗き込み</dt><dd>左クリック / 右クリック</dd>
+            <dt>武器切替</dt><dd>1 AR / 2 ショットガン / 3 スナイパー / 4 ランチャー</dd>
+            <dt>リロード / グレネード</dt><dd>R / G</dd>
+            <dt>ショップ（ウェーブの合間）</dt><dd>B</dd>
+            <dt>BGM 切替</dt><dd>M</dd>
+          </dl>
+        </details>
       </div>
     </div>
   </div>

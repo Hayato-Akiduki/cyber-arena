@@ -1382,6 +1382,47 @@ const PICKUP_BOX_GEO = markShared(new THREE.OctahedronGeometry(0.55, 0));
 const PICKUP_RING_GEO = markShared(new THREE.OctahedronGeometry(0.75, 0));
 const PICKUP_BOX_MAT = markShared(new THREE.MeshBasicMaterial({ color: 0x00ff88, wireframe: false }));
 const PICKUP_RING_MAT = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true }));
+// Plasma grenade model parts (shared)
+const GRENADE_BODY_GEO = markShared(new THREE.SphereGeometry(0.2, 16, 12));
+const GRENADE_BAND_GEO = markShared(new THREE.TorusGeometry(0.205, 0.028, 8, 24));
+const GRENADE_CAP_GEO = markShared(new THREE.CylinderGeometry(0.065, 0.085, 0.09, 12));
+const GRENADE_LEVER_GEO = markShared(new THREE.BoxGeometry(0.04, 0.03, 0.22));
+const GRENADE_LIGHT_GEO = markShared(new THREE.SphereGeometry(0.045, 10, 8));
+const GRENADE_HALO_GEO = markShared(new THREE.SphereGeometry(0.42, 14, 10));
+const GRENADE_BODY_MAT = markShared(new THREE.MeshStandardMaterial({ color: 0x2a3140, roughness: 0.35, metalness: 0.85 }));
+const GRENADE_BAND_MAT = markShared(new THREE.MeshBasicMaterial({ color: 0xffaa00 }));
+const EXPLOSION_FLASH_GEO = markShared(new THREE.SphereGeometry(1, 18, 12));
+
+function createGrenadeMesh() {
+  const grp = new THREE.Group();
+  const body = new THREE.Mesh(GRENADE_BODY_GEO, GRENADE_BODY_MAT);
+  body.scale.set(1, 1.18, 1);
+  grp.add(body);
+  [-0.07, 0.07].forEach(y => {
+    const band = new THREE.Mesh(GRENADE_BAND_GEO, GRENADE_BAND_MAT);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = y;
+    grp.add(band);
+  });
+  const cap = new THREE.Mesh(GRENADE_CAP_GEO, GRENADE_BODY_MAT);
+  cap.position.y = 0.25;
+  grp.add(cap);
+  const lever = new THREE.Mesh(GRENADE_LEVER_GEO, GRENADE_BODY_MAT);
+  lever.position.set(0.07, 0.2, 0);
+  lever.rotation.x = 0.35;
+  grp.add(lever);
+  const lightMat = new THREE.MeshBasicMaterial({ color: 0xffdd55 });
+  const light = new THREE.Mesh(GRENADE_LIGHT_GEO, lightMat);
+  light.position.y = 0.31;
+  grp.add(light);
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xffaa00, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const halo = new THREE.Mesh(GRENADE_HALO_GEO, haloMat);
+  grp.add(halo);
+  return { grp, lightMat, haloMat, halo };
+}
+
 const ROCKET_CORE_GEO = markShared(new THREE.CylinderGeometry(0.11, 0.14, 0.72, 10));
 ROCKET_CORE_GEO.rotateX(Math.PI / 2);
 const ROCKET_NOSE_GEO = markShared(new THREE.ConeGeometry(0.11, 0.24, 10));
@@ -1625,6 +1666,25 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     metalness: 0.75
   });
   const edgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(bodyColor).lerp(new THREE.Color(0x8899bb), 0.2) });
+  const visorMat = new THREE.MeshBasicMaterial({ color: 0x050a14, transparent: true, opacity: 0.88 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: isElite || cfg.isBoss ? 0xfff5aa : 0xffffff });
+
+  // Dark visor band + two glowing eyes drawn on the front (+z) face. Decorative only (no raycast).
+  function addEyes(parent, centerY, faceW, faceH, faceZ, withVisor = true) {
+    if (withVisor) {
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(faceW * 0.82, faceH * 0.34, 0.04), visorMat);
+      visor.position.set(0, centerY, faceZ + 0.015);
+      visor.raycast = () => {};
+      parent.add(visor);
+    }
+    [-1, 1].forEach(side => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(faceW * 0.115, 16, 12), eyeMat);
+      eye.position.set(side * faceW * 0.23, centerY, faceZ + 0.032);
+      eye.scale.set(0.85, 1.25, 0.28);
+      eye.raycast = () => {};
+      parent.add(eye);
+    });
+  }
 
   // Squash/hop animation moves this inner group; the outer group keeps position + facing
   const bodyGroup = new THREE.Group();
@@ -1661,10 +1721,84 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     outline.position.y = baseY + h / 2;
     bodyGroup.add(outline);
 
+    addEyes(bodyGroup, baseY + bodyH + headH * 0.5, w, headH, d / 2);
+
     const bodyHit = addPart(new THREE.BoxGeometry(w, bodyH, d), hitBoxMat, 0, baseY + bodyH / 2, 0, false);
     const headHit = addPart(new THREE.BoxGeometry(w, headH, d), hitBoxMat, 0, baseY + bodyH + headH / 2, 0, true);
     bodyHit.castShadow = false;
     headHit.castShadow = false;
+  }
+
+  // Giant mech for bosses: legs, torso, shoulder armor, arm cannons and a visor head.
+  // Visible parts don't raycast; two invisible volumes decide body vs. head hits.
+  const accentMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(bodyColor).lerp(new THREE.Color(0xffffff), cfg.isRaidBoss ? 0.35 : 0.25)
+  });
+  const jointMat = new THREE.MeshStandardMaterial({ color: 0x1a2130, roughness: 0.5, metalness: 0.8 });
+
+  function addVisual(parent, geo, mat, x, y, z) {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    m.castShadow = true;
+    m.raycast = () => {};
+    parent.add(m);
+    return m;
+  }
+
+  function addRobot(W, H, D) {
+    const legH = 0.36 * H;
+    const legW = 0.3 * W;
+    const legD = 0.55 * D;
+    const legX = 0.28 * W;
+    const legs = [];
+    [-1, 1].forEach(side => {
+      const hip = new THREE.Group();
+      hip.position.set(side * legX, legH, 0);
+      bodyGroup.add(hip);
+      addVisual(hip, new THREE.BoxGeometry(legW, legH * 0.94, legD), shellMat, 0, -legH * 0.47, 0);
+      addVisual(hip, new THREE.BoxGeometry(legW * 1.04, legH * 0.12, legD * 1.08), jointMat, 0, -legH * 0.5, 0);
+      addVisual(hip, new THREE.BoxGeometry(legW * 1.2, 0.06 * H, legD * 1.5), jointMat, 0, -legH + 0.03 * H, legD * 0.2);
+      addVisual(hip, new THREE.BoxGeometry(legW * 0.5, legH * 0.05, 0.04), accentMat, 0, -legH * 0.5, legD * 0.56);
+      legs.push(hip);
+    });
+
+    // Pelvis + torso with glowing chest core and vents
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.72 * W, 0.08 * H, 0.6 * D), jointMat, 0, legH + 0.04 * H, 0);
+    const torsoY = 0.59 * H;
+    addVisual(bodyGroup, new THREE.BoxGeometry(W, 0.3 * H, D), shellMat, 0, torsoY, 0);
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.36 * W, 0.1 * H, 0.05), accentMat, 0, 0.63 * H, D / 2 + 0.02);
+    [-1, 1].forEach(side => {
+      addVisual(bodyGroup, new THREE.BoxGeometry(0.22 * W, 0.02 * H, 0.04), accentMat, side * 0.27 * W, 0.51 * H, D / 2 + 0.02);
+    });
+
+    // Shoulders + arms ending in cannons (pivot at the shoulder for swinging)
+    const shoulderX = W / 2 + 0.17 * W;
+    const arms = [];
+    [-1, 1].forEach(side => {
+      addVisual(bodyGroup, new THREE.BoxGeometry(0.36 * W, 0.12 * H, 0.8 * D), shellMat, side * shoulderX, 0.71 * H, 0);
+      addVisual(bodyGroup, new THREE.BoxGeometry(0.37 * W, 0.015 * H, 0.81 * D), accentMat, side * shoulderX, 0.77 * H, 0);
+      const shoulder = new THREE.Group();
+      shoulder.position.set(side * shoulderX, 0.66 * H, 0);
+      bodyGroup.add(shoulder);
+      addVisual(shoulder, new THREE.BoxGeometry(0.24 * W, 0.28 * H, 0.34 * D), jointMat, 0, -0.14 * H, 0);
+      addVisual(shoulder, new THREE.BoxGeometry(0.3 * W, 0.12 * H, 0.75 * D), shellMat, 0, -0.3 * H, 0.12 * D);
+      addVisual(shoulder, new THREE.BoxGeometry(0.12 * W, 0.12 * W, 0.04), accentMat, 0, -0.3 * H, 0.5 * D + 0.02);
+      arms.push(shoulder);
+    });
+
+    // Neck + head with visor and antenna
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.26 * W, 0.04 * H, 0.32 * D), jointMat, 0, 0.76 * H, 0);
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.46 * W, 0.14 * H, 0.6 * D), headMat, 0, 0.85 * H, 0);
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.38 * W, 0.05 * H, 0.04), visorMat, 0, 0.86 * H, 0.3 * D + 0.015);
+    addEyes(bodyGroup, 0.86 * H, 0.46 * W, 0.14 * H, 0.3 * D + 0.01, false);
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.04 * W, 0.1 * H, 0.04 * W), jointMat, 0.17 * W, 0.97 * H, -0.1 * D);
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.06 * W, 0.02 * H, 0.06 * W), accentMat, 0.17 * W, 1.02 * H, -0.1 * D);
+
+    // Hit volumes: generous body box covering arms, head box slightly larger than the visible head
+    addPart(new THREE.BoxGeometry(W * 1.75, 0.76 * H, D * 1.1), hitBoxMat, 0, 0.38 * H, 0, false);
+    addPart(new THREE.BoxGeometry(0.62 * W, 0.26 * H, 0.8 * D), hitBoxMat, 0, 0.89 * H, 0, true);
+
+    return { legs, arms };
   }
 
   // width, height, depth (before scale); types differ by color and silhouette
@@ -1672,13 +1806,18 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     grunt: { w: 1.0, h: 2.2, d: 0.9 },
     shooter: { w: 0.82, h: 2.45, d: 0.78 },
     tank: { w: 1.45, h: 1.9, d: 1.25 },
-    boss: { w: 1.2, h: 2.1, d: 1.05 },
-    raidBoss: { w: 1.35, h: 2.35, d: 1.15 }
+    boss: { w: 1.25, h: 2.6, d: 1.0 },
+    raidBoss: { w: 1.35, h: 2.8, d: 1.1 }
   };
   const hovers = typeKey === 'runner';
 
   let enemyHeight;
-  if (hovers) {
+  let robot = null;
+  if (cfg.isBoss) {
+    const shape = SHAPES[typeKey] || SHAPES.boss;
+    robot = addRobot(shape.w * s, shape.h * s, shape.d * s);
+    enemyHeight = shape.h * s;
+  } else if (hovers) {
     // Small floating cube: upper half is the critical spot
     const size = 1.0 * s;
     addBox(size, size, size, 0.95 * s, 0.5);
@@ -1723,7 +1862,13 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
       new THREE.SphereGeometry(0.32, 10, 10),
       new THREE.MeshBasicMaterial({ color: cfg.isBoss ? 0xffdd00 : bodyColor, transparent: true, opacity: 0.9 })
     );
-    chargeMesh.position.set(0, cfg.isBoss ? 2.8 : 1.6, (cfg.isBoss ? 1.2 : 0.7) * s);
+    if (robot) {
+      const shape = SHAPES[typeKey] || SHAPES.boss;
+      chargeMesh.position.set(0, enemyHeight * 0.63, shape.d * s * 0.5 + 0.5);
+      chargeMesh.scale.setScalar(1.6);
+    } else {
+      chargeMesh.position.set(0, 1.6, 0.7 * s);
+    }
     chargeMesh.visible = false;
     group.add(chargeMesh);
   }
@@ -1742,6 +1887,8 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     group,
     hitMeshes: hitMeshes.map(h => h.mesh),
     bodyGroup,
+    robot,
+    muzzleY: robot ? enemyHeight * 0.63 : 1.6,
     auraRing,
     hovers,
     height: enemyHeight,
@@ -1839,6 +1986,17 @@ function triggerExplosion(centerPos, radius, baseDmg, color = 0xff6600, selfDama
   scene.add(ringMesh);
   shockwaves.push({ mesh: ringMesh, mat: ringMat, maxRadius: radius, life: 0.35, maxLife: 0.35 });
 
+  // Bright fireball flash that swells and fades
+  const flashMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
+    transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending
+  });
+  const flashMesh = new THREE.Mesh(EXPLOSION_FLASH_GEO, flashMat);
+  flashMesh.position.copy(centerPos);
+  flashMesh.scale.setScalar(0.5);
+  scene.add(flashMesh);
+  shockwaves.push({ mesh: flashMesh, mat: flashMat, maxRadius: radius, life: 0.28, maxLife: 0.28, flash: true });
+
   // Notify multiplayer network for local player explosions (PvP splash, Co-op guest splash, visual sync)
   if (!(opts && opts.fromRemote) && typeof mp !== 'undefined' && mp.active) {
     mp.onLocalExplosion(centerPos, radius, baseDmg, color);
@@ -1908,7 +2066,8 @@ function throwGrenade(remoteSpawnPos = null, remoteVel = null) {
     sfx.playJumpPad();
   }
 
-  const mesh = new THREE.Mesh(GRENADE_GEO, GRENADE_MAT);
+  const model = createGrenadeMesh();
+  const mesh = model.grp;
   let spawnPos, vel;
   if (fromRemote) {
     spawnPos = remoteSpawnPos.clone();
@@ -1937,7 +2096,13 @@ function throwGrenade(remoteSpawnPos = null, remoteVel = null) {
   }
   mesh.position.copy(spawnPos);
   scene.add(mesh);
-  grenades.push({ mesh, vel, timer: 1.35, fromRemote });
+  mesh.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, 0);
+  grenades.push({
+    mesh, vel, timer: 1.35, maxTimer: 1.35, fromRemote,
+    lightMat: model.lightMat, haloMat: model.haloMat, halo: model.halo,
+    spin: new THREE.Vector3(8 + Math.random() * 4, 3 + Math.random() * 3, 5 + Math.random() * 3),
+    trailTimer: 0
+  });
 }
 
 function createBulletTracer(startPos, endPos, color) {
@@ -2173,7 +2338,7 @@ function showPauseMenu() {
   mouseDownLeft = false;
   mouseDownRight = false;
   setAds(false);
-  document.getElementById('start-btn').textContent = 'RESUME MISSION (クリックで再開)';
+  document.getElementById('start-btn').textContent = '再開する';
   document.getElementById('quit-btn').classList.remove('hidden');
   document.getElementById('multi-btn').classList.add('hidden');
   document.getElementById('menu-overlay').classList.remove('hidden');
@@ -2346,7 +2511,7 @@ function tryShoot() {
     if (w.explosive) {
       // Fire a real flying plasma rocket; detonate immediately only at point-blank range so it never spawns inside a wall/enemy
       if (hit && hit.distance < 1.8) {
-        triggerExplosion(hit.point, w.blastRadius, w.damage, w.color, 0.25);
+        triggerExplosion(hit.point, w.blastRadius, w.damage, w.color, 0);
       } else {
         const dir = raycaster.ray.direction.clone().normalize();
         const spawnPos = camera.position.clone().addScaledVector(dir, 1.1);
@@ -3424,7 +3589,7 @@ function updateEnemiesAndProjectiles(dt) {
           if (e.novaCooldown <= 0) {
             e.novaCooldown = e.bossPhase === 3 ? 5.2 : 7.0;
             const ringCount = e.bossPhase === 3 ? 16 : 12;
-            const muzzleY = pos.y + 2.8;
+            const muzzleY = pos.y + e.muzzleY;
             _eFireMuzzle.set(pos.x, muzzleY, pos.z);
             sfx.playCharge(true);
             for (let k = 0; k < ringCount; k++) {
@@ -3511,10 +3676,20 @@ function updateEnemiesAndProjectiles(dt) {
           pos.y = newGroundH;
           e.velY = 0;
         }
-        const hop = pos.y <= newGroundH + 0.05 ? Math.abs(Math.sin(e.walkPhase * 0.5)) : 0.6;
-        const squash = 1 - hop; // 1 right at landing
-        e.bodyGroup.position.y = hop * 0.22;
-        e.bodyGroup.scale.set(1 + squash * 0.07, 1 - squash * 0.1, 1 + squash * 0.07);
+        if (e.robot) {
+          // Heavy mech stride: swing legs/arms, slight body bob
+          const stride = Math.sin(e.walkPhase * 0.5);
+          e.robot.legs[0].rotation.x = stride * 0.32;
+          e.robot.legs[1].rotation.x = -stride * 0.32;
+          e.robot.arms[0].rotation.x = -stride * 0.18;
+          e.robot.arms[1].rotation.x = stride * 0.18;
+          e.bodyGroup.position.y = Math.abs(stride) * 0.12;
+        } else {
+          const hop = pos.y <= newGroundH + 0.05 ? Math.abs(Math.sin(e.walkPhase * 0.5)) : 0.6;
+          const squash = 1 - hop; // 1 right at landing
+          e.bodyGroup.position.y = hop * 0.22;
+          e.bodyGroup.scale.set(1 + squash * 0.07, 1 - squash * 0.1, 1 + squash * 0.07);
+        }
       }
 
       // Separate overlapping enemies so they don't stack into one mesh
@@ -3555,7 +3730,7 @@ function updateEnemiesAndProjectiles(dt) {
           e.attackCooldown = e.isRaidBoss
             ? (e.bossPhase === 3 ? 1.1 : (e.bossPhase === 2 ? 1.35 : 1.55))
             : (e.isBoss ? 1.55 : (2.1 + Math.random() * 0.8));
-          _eFireMuzzle.set(pos.x, pos.y + (e.isBoss ? 2.8 : 1.6), pos.z);
+          _eFireMuzzle.set(pos.x, pos.y + e.muzzleY, pos.z);
           if (hasLineOfSight(_eFireMuzzle, _eAimPos)) {
             const boltSpeed = e.isRaidBoss ? (e.bossPhase === 3 ? 34 : 30) : 26;
             spawnEnemyProjectile(_eFireMuzzle, _eAimPos, e.damage, e.color, boltSpeed);
@@ -3618,14 +3793,14 @@ function updateEnemiesAndProjectiles(dt) {
     _ePrevPos.copy(r.mesh.position);
     r.mesh.position.addScaledVector(r.vel, dt);
     r.life -= dt;
-    const mp = r.mesh.position;
+    const rp = r.mesh.position;
 
     let bestT = Infinity;
 
     // 1) Check swept hit against enemy cylinders
-    const segDx = mp.x - _ePrevPos.x;
-    const segDy = mp.y - _ePrevPos.y;
-    const segDz = mp.z - _ePrevPos.z;
+    const segDx = rp.x - _ePrevPos.x;
+    const segDy = rp.y - _ePrevPos.y;
+    const segDz = rp.z - _ePrevPos.z;
     const segHorizLenSq = segDx * segDx + segDz * segDz;
     for (let j = 0; j < enemies.length; j++) {
       const e = enemies[j];
@@ -3648,43 +3823,43 @@ function updateEnemiesAndProjectiles(dt) {
 
     // 1b) In PvP, also check swept hit against remote players
     if (mpActive && mp.isPvP()) {
-      const hitT = mp.checkRocketHitRemote(_ePrevPos, mp, segDx, segDy, segDz, segHorizLenSq);
+      const hitT = mp.checkRocketHitRemote(_ePrevPos, rp, segDx, segDy, segDz, segHorizLenSq);
       if (hitT < bestT) bestT = hitT;
     }
 
     // 2) Floor hit
-    if (mp.y <= 0.15) {
-      const floorT = _ePrevPos.y > 0.15 ? (_ePrevPos.y - 0.15) / (_ePrevPos.y - mp.y) : 0;
+    if (rp.y <= 0.15) {
+      const floorT = _ePrevPos.y > 0.15 ? (_ePrevPos.y - 0.15) / (_ePrevPos.y - rp.y) : 0;
       if (floorT < bestT) bestT = floorT;
     }
 
     // 3) Arena perimeter walls
-    if (Math.abs(mp.x) >= rocketWallLimit && Math.abs(segDx) > 1e-6) {
-      const boundX = Math.sign(mp.x) * rocketWallLimit;
+    if (Math.abs(rp.x) >= rocketWallLimit && Math.abs(segDx) > 1e-6) {
+      const boundX = Math.sign(rp.x) * rocketWallLimit;
       const wxT = Math.max(0, Math.min(1, (boundX - _ePrevPos.x) / segDx));
       if (wxT < bestT) bestT = wxT;
     }
-    if (Math.abs(mp.z) >= rocketWallLimit && Math.abs(segDz) > 1e-6) {
-      const boundZ = Math.sign(mp.z) * rocketWallLimit;
+    if (Math.abs(rp.z) >= rocketWallLimit && Math.abs(segDz) > 1e-6) {
+      const boundZ = Math.sign(rp.z) * rocketWallLimit;
       const wzT = Math.max(0, Math.min(1, (boundZ - _ePrevPos.z) / segDz));
       if (wzT < bestT) bestT = wzT;
     }
 
     // 4) Interior obstacles
     for (let j = 0; j < obstacles.length; j++) {
-      const obT = segmentHitsBox3DT(_ePrevPos, mp, obstacles[j]);
+      const obT = segmentHitsBox3DT(_ePrevPos, rp, obstacles[j]);
       if (obT >= 0 && obT < bestT) bestT = obT;
     }
 
     if (bestT <= 1) {
-      const blastPos = new THREE.Vector3().lerpVectors(_ePrevPos, mp, bestT);
+      const blastPos = new THREE.Vector3().lerpVectors(_ePrevPos, rp, bestT);
       // Step back slightly off surface so shockwave and explosion stay outside the block
       const invSpeed = r.speed > 0 ? 0.12 / r.speed : 0;
       blastPos.addScaledVector(r.vel, -invSpeed);
       removeAndDispose(r.mesh);
       playerRockets.splice(i, 1);
       if (!r.fromRemote) {
-        triggerExplosion(blastPos, r.blastRadius, r.damage, r.color, 0.25);
+        triggerExplosion(blastPos, r.blastRadius, r.damage, r.color, 0);
       }
       continue;
     }
@@ -3699,7 +3874,7 @@ function updateEnemiesAndProjectiles(dt) {
     r.trailTimer -= dt;
     if (r.trailTimer <= 0) {
       r.trailTimer = 0.032;
-      spawnHitParticles(mp, r.color, 1);
+      spawnHitParticles(rp, r.color, 1);
     }
   }
 
@@ -3717,6 +3892,27 @@ function updateEnemiesAndProjectiles(dt) {
       g.vel.z *= 0.7;
     }
     g.timer -= dt;
+
+    // Tumble in the air, blink faster as the fuse runs out, leave a glowing trail
+    const airborne = g.mesh.position.y > 0.3 || Math.abs(g.vel.y) > 0.5;
+    const spinScale = airborne ? 1 : 0.25;
+    g.mesh.rotation.x += g.spin.x * dt * spinScale;
+    g.mesh.rotation.y += g.spin.y * dt * spinScale;
+    g.mesh.rotation.z += g.spin.z * dt * spinScale;
+    if (g.lightMat) {
+      const fuse = 1 - Math.max(0, g.timer / g.maxTimer); // 0 -> 1
+      const blinkHz = 3 + fuse * 14;
+      const on = Math.sin((g.maxTimer - g.timer) * blinkHz * Math.PI * 2) > 0;
+      g.lightMat.color.setHex(on ? 0xffffff : (fuse > 0.6 ? 0xff2200 : 0xff8800));
+      g.haloMat.opacity = (on ? 0.38 : 0.16) + fuse * 0.2;
+      g.halo.scale.setScalar(1 + fuse * 0.5 + (on ? 0.12 : 0));
+    }
+    g.trailTimer -= dt;
+    if (airborne && g.trailTimer <= 0) {
+      g.trailTimer = 0.05;
+      spawnHitParticles(g.mesh.position, 0xffaa00, 1);
+    }
+
     // Detonate early if hitting an enemy directly or when timer expires
     let hitEnemy = false;
     for (const e of enemies) {
@@ -3734,7 +3930,7 @@ function updateEnemiesAndProjectiles(dt) {
       removeAndDispose(g.mesh);
       grenades.splice(i, 1);
       if (!g.fromRemote) {
-        triggerExplosion(blastPos, 11.0, 190, 0xffaa00, 0.2);
+        triggerExplosion(blastPos, 11.0, 190, 0xffaa00, 0);
       }
     }
   }
@@ -3744,9 +3940,14 @@ function updateEnemiesAndProjectiles(dt) {
     const sw = shockwaves[i];
     sw.life -= dt;
     const progress = 1 - Math.max(0, sw.life / sw.maxLife);
-    const currentScale = 1 + progress * sw.maxRadius;
-    sw.mesh.scale.set(currentScale, currentScale, 1);
-    sw.mat.opacity = (1 - progress) * 0.85;
+    if (sw.flash) {
+      sw.mesh.scale.setScalar(0.5 + progress * sw.maxRadius * 0.4);
+      sw.mat.opacity = (1 - progress) * (1 - progress) * 0.85;
+    } else {
+      const currentScale = 1 + progress * sw.maxRadius;
+      sw.mesh.scale.set(currentScale, currentScale, 1);
+      sw.mat.opacity = (1 - progress) * 0.85;
+    }
     if (sw.life <= 0) {
       removeAndDispose(sw.mesh);
       shockwaves.splice(i, 1);
@@ -4333,7 +4534,7 @@ function quitToTitle() {
   document.getElementById('shop-prompt').classList.add('hidden');
   document.getElementById('quit-btn').classList.add('hidden');
   document.getElementById('multi-btn').classList.remove('hidden');
-  document.getElementById('start-btn').textContent = 'MISSION START (ソロ出撃)';
+  document.getElementById('start-btn').textContent = 'ソロで遊ぶ';
   document.getElementById('menu-overlay').classList.remove('hidden');
   document.getElementById('victory-overlay').classList.add('hidden');
   document.getElementById('multi-overlay').classList.add('hidden');
@@ -4564,6 +4765,24 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
+
+// Pre-compile shaders for rockets / explosions / particles so the first launcher shot doesn't hitch
+(function warmUpEffectShaders() {
+  try {
+    const warm = new THREE.Group();
+    warm.add(new THREE.Mesh(ROCKET_CORE_GEO, ROCKET_BODY_MAT));
+    warm.add(new THREE.Mesh(ROCKET_GLOW_GEO, ROCKET_GLOW_MAT));
+    warm.add(new THREE.Mesh(SHOCKWAVE_GEO, new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })));
+    warm.add(new THREE.Mesh(PARTICLE_GEO, getParticleMaterial(0x00ff88)));
+    warm.add(createGrenadeMesh().grp);
+    warm.add(new THREE.Mesh(EXPLOSION_FLASH_GEO, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending })));
+    scene.add(warm);
+    renderer.compile(scene, camera);
+    scene.remove(warm);
+  } catch (err) {
+    console.warn('Shader warm-up skipped:', err);
+  }
+})();
 
 // ==================== MAIN ANIMATION LOOP ====================
 let lastTime = performance.now();

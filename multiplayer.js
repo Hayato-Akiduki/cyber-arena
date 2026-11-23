@@ -128,6 +128,20 @@
     outline.position.set(0, 1.125, 0);
     group.add(outline);
 
+    // Visor + glowing eyes on the front face (players face -Z)
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.2, 0.04), new THREE.MeshBasicMaterial({ color: 0x050a14 }));
+    visor.position.set(0, 1.93, -0.29);
+    visor.raycast = () => {};
+    group.add(visor);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    [-1, 1].forEach(side => {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), eyeMat);
+      eye.position.set(side * 0.18, 1.93, -0.31);
+      eye.scale.set(0.85, 1.25, 0.28);
+      eye.raycast = () => {};
+      group.add(eye);
+    });
+
     // Body: 0 .. 1.62, Head (critical): 1.62 .. 2.25
     addHitPart(new THREE.BoxGeometry(0.8, 1.62, 0.55), 0, 0.81, 0, false);
     addHitPart(new THREE.BoxGeometry(0.8, 0.63, 0.55), 0, 1.935, 0, true);
@@ -924,6 +938,7 @@
     },
 
     onLocalHitPlayer(targetId, dmg, isHead, point, weaponName, silentHit = false, forceHeadshotMarker = false) {
+      if (!this.isPvP()) return;
       const target = this.players.get(targetId);
       if (!target || !target.alive) return;
       this.showLocalHitFeedback(point, dmg, isHead, silentHit, forceHeadshotMarker);
@@ -1204,6 +1219,7 @@
     },
 
     applyAuthoritativePvpHit(data) {
+      if (!this.isPvP()) return; // no friendly fire outside PvP
       const target = this.players.get(data.targetId);
       if (!target || !target.alive) return;
       const attacker = this.players.get(data.attackerId);

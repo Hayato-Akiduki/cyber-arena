@@ -2034,3 +2034,82 @@ canvas#game-canvas {
     grid-template-columns: 1fr;
   }
 }
+
+/* ===== Title screen ===== */
+#menu-overlay .menu-card {
+  max-width: 560px;
+}
+#menu-overlay .subtitle {
+  margin-bottom: 22px;
+}
+.menu-main-buttons {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  margin-bottom: 24px;
+}
+.menu-main-buttons .cyber-btn {
+  width: 100%;
+  font-size: 17px;
+  padding: 15px 20px;
+}
+#menu-overlay .records-panel {
+  margin-bottom: 18px;
+}
+.menu-folds {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  text-align: left;
+}
+.menu-fold {
+  border: 1px solid rgba(0, 240, 255, 0.2);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.menu-fold summary {
+  cursor: pointer;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #cde;
+  list-style: none;
+  user-select: none;
+}
+.menu-fold summary::-webkit-details-marker {
+  display: none;
+}
+.menu-fold summary::after {
+  content: '+';
+  float: right;
+  color: var(--cyan);
+}
+.menu-fold[open] summary::after {
+  content: '−';
+}
+.menu-fold .settings-row {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+  margin: 4px 14px 14px;
+  font-size: 13px;
+}
+.menu-fold .setting-item {
+  justify-content: space-between;
+}
+.controls-list {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 16px;
+  margin: 4px 14px 14px;
+  font-size: 12.5px;
+}
+.controls-list dt {
+  color: #9ab;
+}
+.controls-list dd {
+  margin: 0;
+  color: #fff;
+  font-weight: 700;
+}
