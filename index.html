@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>CYBER ARENA // 3D FPS Survival</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="style.css">
   <!-- Three.js CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -90,6 +93,20 @@
     </div>
 
     <!-- Center Crosshair & Hitmarker -->
+    <!-- Simple ADS sight (AR / shotgun / launcher) -->
+    <div id="ads-scope" data-weapon="AR">
+      <div class="ads-ring"></div>
+      <div class="ads-reticle">
+        <div class="r-dot"></div>
+        <div class="r-ring"></div>
+        <div class="r-tick r-t"></div>
+        <div class="r-tick r-b"></div>
+        <div class="r-tick r-l"></div>
+        <div class="r-tick r-r"></div>
+        <div class="r-ladder"><span></span><span></span><span></span></div>
+      </div>
+    </div>
+
     <div id="crosshair-wrapper">
       <div id="scope-overlay" class="hidden">
         <div class="scope-line-h"></div>
@@ -125,6 +142,9 @@
         <div id="intermission-timer">NEXT WAVE IN: 15.0s</div>
       </div>
     </div>
+
+    <!-- Co-op revive hint -->
+    <div id="revive-hint" class="hidden"></div>
 
     <!-- Kill Feed -->
     <div id="kill-feed"></div>
@@ -198,60 +218,199 @@
   </div>
 
   <!-- Start / Pause Menu Overlay -->
-  <div id="menu-overlay" class="overlay">
-    <div class="menu-card">
-      <div class="cyber-badge">TACTICAL ARENA FPS</div>
-      <h1 class="game-title">CYBER <span>ARENA</span></h1>
-      <p class="subtitle">ウェーブを生き延びる3Dアリーナシューター</p>
+  <div id="menu-overlay" class="overlay home-overlay">
+    <div class="home">
+      <!-- Top navigation -->
+      <header class="home-nav">
+        <div class="home-logo">CYBER<span>ARENA</span></div>
+        <nav class="home-tabs" role="tablist">
+          <button type="button" class="title-tab home-tab active" data-tab="play" role="tab">PLAY</button>
+          <button type="button" class="title-tab home-tab" data-tab="boss" role="tab">BOSS</button>
+          <button type="button" class="title-tab home-tab" data-tab="skins" role="tab">武器のスキン</button>
+          <button type="button" class="home-tab home-tab-disabled" disabled aria-disabled="true">SHOP<span class="home-soon">準備中</span></button>
+        </nav>
+        <div class="home-nav-right">
+          <button type="button" class="title-tab home-icon-btn" data-tab="settings">設定</button>
+          <button type="button" class="title-tab home-icon-btn" data-tab="controls">操作方法</button>
+          <button type="button" class="title-tab home-profile" data-tab="records" title="キャリアを見る">
+            <span class="home-profile-text">
+              <span id="home-player-name" class="home-player-name">PILOT</span>
+              <span class="home-player-sub">BEST <strong id="home-best-score">0</strong></span>
+            </span>
+            <span class="home-avatar" id="home-avatar">P</span>
+          </button>
+        </div>
+      </header>
 
-      <div class="menu-buttons menu-main-buttons">
-        <button id="start-btn" class="cyber-btn">ソロで遊ぶ</button>
-        <button id="multi-btn" class="cyber-btn multi-btn">マルチプレイ</button>
-        <button id="quit-btn" class="cyber-btn secondary-btn hidden">タイトルに戻る</button>
-      </div>
+      <!-- PLAY -->
+      <section class="title-panel home-panel home-play" data-panel="play">
+        <div class="home-hero">
+          <div class="home-kicker">TACTICAL ARENA FPS</div>
+          <h1 class="home-title">CYBER<br><span>ARENA</span></h1>
+          <p class="home-tagline">ウェーブを生き延び、仲間と戦い、巨大ロボを撃ち落とせ。</p>
+        </div>
 
-      <div class="records-panel">
+        <aside class="home-news">
+          <button type="button" class="news-card news-raid" data-select-mode="raid">
+            <span class="news-tag">EVENT</span>
+            <strong>APEX OVERLORD 襲来</strong>
+            <span>シールドパイロンを壊して守りを崩せ。4分で暴走する超強ボスに挑む</span>
+          </button>
+          <button type="button" class="news-card" data-select-mode="multi">
+            <span class="news-tag">CO-OP</span>
+            <strong>倒れた仲間を復活</strong>
+            <span>近くに立つか復活コアを拾えば、ダウンした味方がその場で復帰</span>
+          </button>
+          <button type="button" class="news-card" data-select-mode="multi">
+            <span class="news-tag">PVP</span>
+            <strong>最大6人で対戦</strong>
+            <span>ルームコードを送るだけ。キル数か与ダメージで順位を決めよう</span>
+          </button>
+        </aside>
+
+        <div class="home-bottom">
+          <div class="home-modes" role="radiogroup" aria-label="モード">
+            <button type="button" class="home-mode active" data-mode="solo" role="radio" aria-checked="true">
+              <span class="home-mode-label">SOLO</span>
+              <strong>ソロ サバイバル</strong>
+              <span>押し寄せるウェーブでハイスコアを狙う</span>
+            </button>
+            <button type="button" class="home-mode" data-mode="multi" role="radio" aria-checked="false">
+              <span class="home-mode-label">ONLINE</span>
+              <strong>マルチプレイ</strong>
+              <span>PvP・協力・レイドを友だちと</span>
+            </button>
+            <button type="button" class="home-mode raid" data-mode="raid" role="radio" aria-checked="false">
+              <span class="home-mode-label">RAID</span>
+              <strong>1人でボスに挑戦</strong>
+              <span>準備15秒、すぐに決戦</span>
+            </button>
+          </div>
+          <button type="button" id="play-btn" class="home-play-btn">PLAY</button>
+        </div>
+
+        <!-- Pause menu (shown instead of the mode picker while paused) -->
+        <div class="home-pause">
+          <div class="home-pause-title">PAUSED</div>
+          <button id="start-btn" class="cyber-btn">ソロで遊ぶ</button>
+          <button id="end-match-btn" class="cyber-btn secondary-btn hidden">マッチを終了して結果を見る</button>
+          <button id="quit-btn" class="cyber-btn secondary-btn hidden">タイトルに戻る</button>
+        </div>
+
+        <!-- Kept for existing wiring; triggered by the PLAY button -->
+        <div class="home-hidden-actions" aria-hidden="true">
+          <button id="multi-btn" type="button" tabindex="-1">マルチプレイ</button>
+          <button id="title-boss-btn" type="button" tabindex="-1">1人でボスに挑戦</button>
+        </div>
+      </section>
+
+      <!-- BOSS -->
+      <section class="title-panel home-panel home-boss hidden" data-panel="boss">
+        <div class="boss-feature raid">
+          <div class="boss-feature-head">
+            <span class="news-tag">EVENT RAID</span>
+            <h2>APEX OVERLORD</h2>
+            <p>高さ約9mの巨大ロボ。3つのフェーズで攻撃が激しくなり、シールドで身を守る。</p>
+          </div>
+          <div class="boss-stats">
+            <div><span>HP</span><strong>7,000</strong><em>人数で増加</em></div>
+            <div><span>フェーズ</span><strong>3</strong><em>66% / 33%で移行</em></div>
+            <div><span>暴走まで</span><strong>4:00</strong><em>攻撃1.5倍</em></div>
+          </div>
+          <ul class="boss-moves">
+            <li><strong>隕石</strong>足元に赤い円が出たらすぐ離れる。フェーズが進むほど数が増える</li>
+            <li><strong>地面たたきつけ</strong>近くにいると足元が爆発。張り付きすぎに注意</li>
+            <li><strong>全方位の弾</strong>第2フェーズから。第3フェーズは速さの違う2重の輪</li>
+            <li><strong>シールド</strong>第2・第3フェーズで展開。周りのパイロンを全部壊すまで無敵</li>
+            <li><strong>増援</strong>エリートの手下を呼ぶ。倒すと復活コアを落とすことがある</li>
+          </ul>
+          <div class="boss-actions">
+            <button type="button" class="home-play-btn raid boss-go" data-boss-go="raid">1人で挑戦</button>
+            <button type="button" class="cyber-btn multi-btn boss-go-multi" data-boss-go="multi">マルチで挑む</button>
+          </div>
+        </div>
+        <div class="boss-feature">
+          <div class="boss-feature-head">
+            <span class="news-tag">WAVE BOSS</span>
+            <h2>OMEGA TITAN</h2>
+            <p>ソロと協力ウェーブで、5ウェーブごとに現れる人型ロボ。</p>
+          </div>
+          <ul class="boss-moves">
+            <li><strong>扇状射撃</strong>3方向に弾を撃つ。横に動いて間を抜ける</li>
+            <li><strong>弱点</strong>頭のバイザー部分に当てるとヘッドショット</li>
+          </ul>
+          <div class="boss-actions">
+            <button type="button" class="cyber-btn boss-go-solo" data-boss-go="solo">ソロで遊ぶ</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- WEAPON SKINS -->
+      <section class="title-panel home-panel home-skins hidden" data-panel="skins">
+        <div class="skins-panel">
+          <h2 class="home-panel-title">武器のスキン</h2>
+          <div id="skin-weapon-list" class="skin-weapon-list"></div>
+          <div class="skin-current">
+            <span id="skin-weapon-name">PULSE AR-55</span>
+            <strong id="skin-equipped-name">STANDARD</strong>
+          </div>
+          <div id="skin-grid" class="skin-grid"></div>
+          <p class="skin-note">選んだスキンはすぐに装備され、次の試合から反映されます。</p>
+        </div>
+      </section>
+
+      <!-- CAREER -->
+      <section class="title-panel home-panel home-side-panel hidden" data-panel="records">
+        <h2 class="home-panel-title">キャリア</h2>
+        <div class="home-career-stats">
+          <div><span>ベストスコア</span><strong id="career-best">0</strong></div>
+          <div><span>最高ウェーブ</span><strong id="career-wave">-</strong></div>
+          <div><span>記録の合計キル</span><strong id="career-kills">0</strong></div>
+        </div>
         <div class="records-title">HIGH SCORES</div>
         <ol id="menu-records" class="records-list"></ol>
-      </div>
+      </section>
 
-      <div class="menu-folds">
-        <details class="menu-fold">
-          <summary>設定</summary>
-          <div class="settings-row">
-            <div class="setting-item">
-              <label for="sens-slider">マウス感度: <span id="sens-val">1.0</span></label>
-              <input type="range" id="sens-slider" min="0.2" max="2.5" step="0.1" value="1.0">
+      <!-- SETTINGS -->
+      <section class="title-panel home-panel home-side-panel hidden" data-panel="settings">
+        <h2 class="home-panel-title">設定</h2>
+  <div class="settings-row">
+              <div class="setting-item">
+                <label for="sens-slider">マウス感度: <span id="sens-val">1.0</span></label>
+                <input type="range" id="sens-slider" min="0.2" max="2.5" step="0.1" value="1.0">
+              </div>
+              <div class="setting-item">
+                <label for="bgm-slider">BGM音量: <span id="bgm-val">70%</span></label>
+                <input type="range" id="bgm-slider" min="0" max="100" step="5" value="70">
+                <button type="button" id="bgm-mute-btn" class="mini-toggle-btn" title="BGM ミュート切替 [M]">ON</button>
+              </div>
+              <div class="setting-item">
+                <label for="sfx-slider">効果音: <span id="sfx-val">80%</span></label>
+                <input type="range" id="sfx-slider" min="0" max="100" step="5" value="80">
+              </div>
+              <div class="setting-item">
+                <span>Y軸反転:</span>
+                <button type="button" id="invert-y-btn" class="mini-toggle-btn" title="視点の上下操作を反転">OFF</button>
+              </div>
             </div>
-            <div class="setting-item">
-              <label for="bgm-slider">BGM音量: <span id="bgm-val">70%</span></label>
-              <input type="range" id="bgm-slider" min="0" max="100" step="5" value="70">
-              <button type="button" id="bgm-mute-btn" class="mini-toggle-btn" title="BGM ミュート切替 [M]">ON</button>
-            </div>
-            <div class="setting-item">
-              <label for="sfx-slider">効果音: <span id="sfx-val">80%</span></label>
-              <input type="range" id="sfx-slider" min="0" max="100" step="5" value="80">
-            </div>
-            <div class="setting-item">
-              <span>Y軸反転:</span>
-              <button type="button" id="invert-y-btn" class="mini-toggle-btn" title="視点の上下操作を反転">OFF</button>
-            </div>
-          </div>
-        </details>
-        <details class="menu-fold">
-          <summary>操作方法</summary>
-          <dl class="controls-list">
-            <dt>移動</dt><dd>WASD</dd>
-            <dt>ジャンプ</dt><dd>Space</dd>
-            <dt>ダッシュ / スライディング</dt><dd>Shift / ダッシュ中に C</dd>
-            <dt>射撃 / 覗き込み</dt><dd>左クリック / 右クリック</dd>
-            <dt>武器切替</dt><dd>1 AR / 2 ショットガン / 3 スナイパー / 4 ランチャー</dd>
-            <dt>リロード / グレネード</dt><dd>R / G</dd>
-            <dt>ショップ（ウェーブの合間）</dt><dd>B</dd>
-            <dt>BGM 切替</dt><dd>M</dd>
-          </dl>
-        </details>
-      </div>
+      </section>
+
+      <!-- CONTROLS -->
+      <section class="title-panel home-panel home-side-panel hidden" data-panel="controls">
+        <h2 class="home-panel-title">操作方法</h2>
+  <dl class="controls-list">
+              <dt>移動</dt><dd>WASD</dd>
+              <dt>ジャンプ</dt><dd>Space</dd>
+              <dt>ダッシュ / スライディング</dt><dd>Shift / ダッシュ中に C</dd>
+              <dt>射撃 / 覗き込み</dt><dd>左クリック / 右クリック</dd>
+              <dt>武器切替</dt><dd>1 AR / 2 ショットガン / 3 スナイパー / 4 ランチャー</dd>
+              <dt>リロード / グレネード</dt><dd>R / G</dd>
+              <dt>ショップ（ウェーブの合間）</dt><dd>B</dd>
+              <dt>スコア表（マルチ）</dt><dd>Tab</dd>
+              <dt>BGM 切替</dt><dd>M</dd>
+              <dt>一時停止</dt><dd>Esc</dd>
+            </dl>
+      </section>
     </div>
   </div>
 
@@ -381,12 +540,12 @@
             <button type="button" class="mp-mode-card" data-mode="coop_wave">
               <div class="mp-mode-title">Co-op 協力ウェーブ</div>
               <div class="mp-mode-meta">協力 / 1〜6人</div>
-              <div class="mp-mode-desc">みんなで敵のウェーブを生き延びる。全員倒れたら終了</div>
+              <div class="mp-mode-desc">みんなで敵のウェーブを生き延びる。倒れた味方は近くに立つか復活コアで復活</div>
             </button>
             <button type="button" class="mp-mode-card raid-card" data-mode="event_boss">
               <div class="mp-mode-title">超強ボス討伐</div>
               <div class="mp-mode-meta">協力 / 1〜6人 / 3フェーズ</div>
-              <div class="mp-mode-desc">巨大ボス「APEX OVERLORD」にみんなで挑む</div>
+              <div class="mp-mode-desc">巨大ボス「APEX OVERLORD」にみんなで挑む。倒れた味方は復活させられる</div>
             </button>
           </div>
           <div class="mp-section-label">ステップ 2：ルームを作る</div>
@@ -428,6 +587,13 @@
               <option value="event_boss">超強ボス討伐</option>
             </select>
           </div>
+          <div class="mp-room-mode-panel">
+            <span class="mp-code-label">順位の決め方</span>
+            <select id="mp-rank-select">
+              <option value="kills">キル数が多い順</option>
+              <option value="damage">与ダメージが多い順</option>
+            </select>
+          </div>
         </div>
 
         <div class="mp-section-label">参加プレイヤー (<span id="mp-player-count">1</span> / 6)</div>
@@ -439,6 +605,11 @@
           <button type="button" id="mp-start-match-btn" class="cyber-btn compact-btn">ゲーム開始</button>
         </div>
       </div>
+
+      <div class="mp-settings-row">
+        <label for="mp-sens-slider">マウス感度: <span id="mp-sens-val">1.0</span></label>
+        <input type="range" id="mp-sens-slider" min="0.2" max="2.5" step="0.1" value="1.0">
+      </div>
     </div>
   </div>
 
@@ -448,6 +619,11 @@
       <div id="victory-badge" class="cyber-badge">MATCH COMPLETE</div>
       <h1 id="victory-title" class="game-title">VICTORY</h1>
       <p id="victory-subtitle" class="subtitle"></p>
+      <div id="victory-rank-toggle" class="rank-toggle">
+        <span>順位:</span>
+        <button type="button" class="mini-toggle-btn" data-rank="kills">キル数</button>
+        <button type="button" class="mini-toggle-btn" data-rank="damage">与ダメージ</button>
+      </div>
       <div id="victory-scoreboard" class="scoreboard-rows victory-board"></div>
       <div class="menu-buttons">
         <button type="button" id="victory-lobby-btn" class="cyber-btn">ロビーに戻る</button>

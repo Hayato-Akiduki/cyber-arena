@@ -1136,15 +1136,80 @@ const weaponMeshes = [];
 let muzzleFlashMesh = null;
 let muzzleLight = null;
 
+// Box limb stretched between two points (used for first-person arms)
+function addLimb(parent, from, to, thick, mat) {
+  const a = new THREE.Vector3(...from);
+  const b = new THREE.Vector3(...to);
+  const dir = new THREE.Vector3().subVectors(b, a);
+  const len = dir.length();
+  const m = new THREE.Mesh(new THREE.BoxGeometry(thick, thick * 0.9, len), mat);
+  m.position.copy(a).addScaledVector(dir, 0.5);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.normalize());
+  parent.add(m);
+  return m;
+}
+
+const VM_GLOVE_MAT = new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.7, metalness: 0.3 });
+const VM_SLEEVE_MAT = new THREE.MeshStandardMaterial({ color: 0x2b3648, roughness: 0.45, metalness: 0.6 });
+
+function addArm(parent, hand, elbowOffset, isLeft, accentMat) {
+  const h = hand;
+  const before = parent.children.length;
+  // Glove + knuckle plate
+  const glove = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.09), VM_GLOVE_MAT);
+  glove.position.set(h[0] + (isLeft ? -0.012 : 0.012), h[1], h[2]);
+  parent.add(glove);
+  const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.02, 0.05), accentMat);
+  knuckle.position.set(glove.position.x + (isLeft ? -0.03 : 0.03), h[1] + 0.025, h[2] - 0.01);
+  parent.add(knuckle);
+  // Forearm toward the elbow (off-screen), with a glowing cuff band
+  const wrist = [glove.position.x, h[1] - 0.02, h[2] + 0.04];
+  const elbow = [h[0] + elbowOffset[0], h[1] + elbowOffset[1], h[2] + elbowOffset[2]];
+  addLimb(parent, wrist, elbow, 0.085, VM_SLEEVE_MAT);
+  const cuff = addLimb(parent, wrist, [
+    wrist[0] + (elbow[0] - wrist[0]) * 0.12,
+    wrist[1] + (elbow[1] - wrist[1]) * 0.12,
+    wrist[2] + (elbow[2] - wrist[2]) * 0.12
+  ], 0.092, new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
+  cuff.scale.z = 0.6;
+  for (let i = before; i < parent.children.length; i++) parent.children[i].userData.isArm = true;
+}
+
+function drawGunAmmo(grp, ammo, max) {
+  const c = grp.userData.ammoCanvas;
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0, 0, c.width, c.height);
+  ctx.fillStyle = 'rgba(2, 8, 16, 0.85)';
+  ctx.fillRect(0, 0, c.width, c.height);
+  const low = ammo <= Math.ceil(max * 0.25);
+  ctx.fillStyle = low ? '#ff3355' : grp.userData.cssColor;
+  ctx.font = 'bold 34px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(String(ammo).padStart(2, '0'), c.width / 2, c.height / 2 + 2);
+  ctx.strokeStyle = grp.userData.cssColor;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, c.width - 2, c.height - 2);
+  grp.userData.ammoTex.needsUpdate = true;
+}
+
+// Viewmodel animation state (sway, switch, reload, fire glow)
+const vmState = { swayX: 0, swayY: 0, prevYaw: 0, prevPitch: 0, switchT: 0, kick: 0, glow: 0 };
+
 function buildViewModels() {
-  const darkMetal = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.32, metalness: 0.82 });
-  const gunMetal = new THREE.MeshStandardMaterial({ color: 0x2c374b, roughness: 0.25, metalness: 0.88 });
+  const darkMetalBase = new THREE.MeshStandardMaterial({ color: 0x18202c, roughness: 0.32, metalness: 0.82 });
+  const gunMetalBase = new THREE.MeshStandardMaterial({ color: 0x2c374b, roughness: 0.25, metalness: 0.88 });
   const gripMat = new THREE.MeshStandardMaterial({ color: 0x0e1218, roughness: 0.75, metalness: 0.2 });
 
   BASE_WEAPONS.forEach((w, idx) => {
     const grp = new THREE.Group();
+    const darkMetal = darkMetalBase.clone();
+    const gunMetal = gunMetalBase.clone();
     const accentMat = new THREE.MeshBasicMaterial({ color: w.color });
     const glassMat = new THREE.MeshBasicMaterial({ color: w.color, transparent: true, opacity: 0.38, side: THREE.DoubleSide });
+    grp.userData.darkMat = darkMetal;
+    grp.userData.gunMat = gunMetal;
+    grp.userData.glassMat = glassMat;
 
     if (w.id === 'AR') {
       // Upper & Lower Receiver
@@ -1305,6 +1370,42 @@ function buildViewModels() {
       grp.add(tube, frontCollar, rearCone, canister, grip, sideSight, sideLens);
     }
 
+    // First-person arms: right hand on the grip, left hand on the fore-end
+    const HAND_POSE = {
+      AR: { grip: [0, -0.11, 0.06], fore: [0, -0.035, -0.40] },
+      shotgun: { grip: [0, -0.10, 0.12], fore: [0, -0.05, -0.42] },
+      sniper: { grip: [0, -0.11, 0.08], fore: [0, -0.02, -0.42] },
+      launcher: { grip: [0, -0.12, -0.02], fore: [0, -0.06, -0.36] }
+    }[w.id];
+    addArm(grp, HAND_POSE.grip, [0.07, -0.32, 0.55], false, accentMat);
+    addArm(grp, HAND_POSE.fore, [-0.32, -0.36, 0.28], true, accentMat);
+
+    // Small glowing ammo readout on the left side of the receiver
+    const AMMO_PANEL = {
+      AR: [-0.0485, 0.03, -0.02],
+      shotgun: [-0.0635, 0.02, 0.0],
+      sniper: [-0.0465, 0.015, -0.02],
+      launcher: [-0.082, 0.035, 0.06]
+    }[w.id];
+    const ammoCanvas = document.createElement('canvas');
+    ammoCanvas.width = 96;
+    ammoCanvas.height = 48;
+    const ammoTex = new THREE.CanvasTexture(ammoCanvas);
+    const ammoPanel = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.075, 0.0375),
+      new THREE.MeshBasicMaterial({ map: ammoTex, transparent: true })
+    );
+    ammoPanel.position.set(AMMO_PANEL[0], AMMO_PANEL[1], AMMO_PANEL[2]);
+    ammoPanel.rotation.y = -Math.PI / 2;
+    grp.add(ammoPanel);
+
+    grp.userData.accentMat = accentMat;
+    grp.userData.accentBase = new THREE.Color(w.color);
+    grp.userData.ammoCanvas = ammoCanvas;
+    grp.userData.ammoTex = ammoTex;
+    grp.userData.lastAmmo = -1;
+    grp.userData.cssColor = '#' + new THREE.Color(w.color).getHexString();
+
     grp.visible = idx === 0;
     weaponGroup.add(grp);
     weaponMeshes.push(grp);
@@ -1449,6 +1550,11 @@ function getParticleMaterial(color) {
   return mat;
 }
 
+// Raid tuning
+const RAID_ENRAGE_TIME = 240; // seconds after the raid boss appears
+const RAID_SLAM_RADIUS = 9.5;
+const RAID_SHIELD_RECHARGE = 45; // Phase 3: seconds after the shield breaks before it comes back
+
 const ENEMY_TYPES = {
   grunt: {
     name: 'STALKER BOT',
@@ -1457,7 +1563,7 @@ const ENEMY_TYPES = {
     damage: 12,
     score: 100,
     credits: 25,
-    color: 0x00f0ff,
+    color: 0xff3344,
     scale: 1.0,
     ranged: false
   },
@@ -1508,9 +1614,9 @@ const ENEMY_TYPES = {
   },
   raidBoss: {
     name: 'APEX OVERLORD',
-    hp: 4500,
-    speed: 5.4,
-    damage: 36,
+    hp: 7000,
+    speed: 6.0,
+    damage: 42,
     score: 10000,
     credits: 2000,
     color: 0xffaa00,
@@ -1518,6 +1624,19 @@ const ENEMY_TYPES = {
     ranged: true,
     isBoss: true,
     isRaidBoss: true
+  },
+  // Stationary generator that keeps the raid boss's energy shield up
+  shieldNode: {
+    name: 'SHIELD PYLON',
+    hp: 380,
+    speed: 0,
+    damage: 0,
+    score: 400,
+    credits: 120,
+    color: 0x33aaff,
+    scale: 1.0,
+    ranged: false,
+    isShieldNode: true
   }
 };
 
@@ -1667,7 +1786,7 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
   });
   const edgeMat = new THREE.LineBasicMaterial({ color: new THREE.Color(bodyColor).lerp(new THREE.Color(0x8899bb), 0.2) });
   const visorMat = new THREE.MeshBasicMaterial({ color: 0x050a14, transparent: true, opacity: 0.88 });
-  const eyeMat = new THREE.MeshBasicMaterial({ color: isElite || cfg.isBoss ? 0xfff5aa : 0xffffff });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: isElite || cfg.isBoss ? 0xffbb22 : 0xff2233 });
 
   // Dark visor band + two glowing eyes drawn on the front (+z) face. Decorative only (no raycast).
   function addEyes(parent, centerY, faceW, faceH, faceZ, withVisor = true) {
@@ -1813,7 +1932,26 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
 
   let enemyHeight;
   let robot = null;
-  if (cfg.isBoss) {
+  let pylonCrystal = null;
+  if (cfg.isShieldNode) {
+    // Pylon: base, pillar, floating crystal (crystal is the weak point)
+    addVisual(bodyGroup, new THREE.BoxGeometry(1.6, 0.45, 1.6), jointMat, 0, 0.225, 0);
+    addVisual(bodyGroup, new THREE.BoxGeometry(1.7, 0.08, 1.7), accentMat, 0, 0.47, 0);
+    addVisual(bodyGroup, new THREE.BoxGeometry(0.55, 2.2, 0.55), shellMat, 0, 1.55, 0);
+    [-1, 1].forEach(side => {
+      addVisual(bodyGroup, new THREE.BoxGeometry(0.12, 1.6, 0.12), accentMat, side * 0.36, 1.55, 0);
+    });
+    pylonCrystal = addVisual(
+      bodyGroup,
+      new THREE.OctahedronGeometry(0.62, 0),
+      new THREE.MeshBasicMaterial({ color: 0x88ddff }),
+      0, 3.35, 0
+    );
+    pylonCrystal.scale.set(1, 1.5, 1);
+    addPart(new THREE.BoxGeometry(1.6, 2.8, 1.6), hitBoxMat, 0, 1.4, 0, false);
+    addPart(new THREE.BoxGeometry(1.3, 1.9, 1.3), hitBoxMat, 0, 3.35, 0, true);
+    enemyHeight = 4.3;
+  } else if (cfg.isBoss) {
     const shape = SHAPES[typeKey] || SHAPES.boss;
     robot = addRobot(shape.w * s, shape.h * s, shape.d * s);
     enemyHeight = shape.h * s;
@@ -1826,6 +1964,29 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     const shape = SHAPES[typeKey] || SHAPES.grunt;
     addBox(shape.w * s, shape.h * s, shape.d * s, 0, 0.4);
     enemyHeight = shape.h * s;
+  }
+
+  // Raid Boss energy shield bubble (shown while shield pylons are alive)
+  let shieldBubble = null;
+  if (cfg.isRaidBoss) {
+    shieldBubble = new THREE.Group();
+    const r = enemyHeight * 0.62;
+    const shell = new THREE.Mesh(
+      new THREE.SphereGeometry(r, 28, 18),
+      new THREE.MeshBasicMaterial({ color: 0x55bbff, transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
+    );
+    const lattice = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(r * 1.01, 1),
+      new THREE.MeshBasicMaterial({ color: 0x99ddff, wireframe: true, transparent: true, opacity: 0.4, depthWrite: false })
+    );
+    shell.raycast = () => {};
+    lattice.raycast = () => {};
+    shieldBubble.add(shell, lattice);
+    shieldBubble.userData.lattice = lattice;
+    shieldBubble.userData.shellMat = shell.material;
+    shieldBubble.position.y = enemyHeight * 0.52;
+    shieldBubble.visible = false;
+    group.add(shieldBubble);
   }
 
   // Raid Boss orbital halo ring for unmistakable silhouettes
@@ -1849,7 +2010,7 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
   hpBg.position.y = enemyHeight + 0.55;
   const hpFg = new THREE.Mesh(
     new THREE.PlaneGeometry(hpBarWidth, 0.12),
-    new THREE.MeshBasicMaterial({ color: 0x00ff88, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: 0xff3344, side: THREE.DoubleSide })
   );
   hpFg.position.z = 0.01;
   hpBg.add(hpFg);
@@ -1888,6 +2049,10 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     hitMeshes: hitMeshes.map(h => h.mesh),
     bodyGroup,
     robot,
+    isShieldNode: !!cfg.isShieldNode,
+    pylonCrystal,
+    shieldBubble,
+    shielded: false,
     muzzleY: robot ? enemyHeight * 0.63 : 1.6,
     auraRing,
     hovers,
@@ -1937,6 +2102,107 @@ function spawnEnemy(forceType = null, isElite = false, opts = null) {
     updateBossHUD();
   }
   return enemyObj;
+}
+
+// ==================== RAID BOSS SHIELD ====================
+function isSpotBlocked(x, z, margin) {
+  for (const ob of obstacles) {
+    if (x > ob.minX - margin && x < ob.maxX + margin && z > ob.minZ - margin && z < ob.maxZ + margin) return true;
+  }
+  return false;
+}
+
+// Host / solo: raise the boss shield by placing pylons on a ring around the arena
+function spawnShieldPylons(boss, count) {
+  const mpActive = typeof mp !== 'undefined' && mp.active;
+  if (mpActive && mp.isGuest()) return;
+  const base = Math.random() * Math.PI * 2;
+  let placed = 0;
+  for (let k = 0; k < count; k++) {
+    let spot = null;
+    for (const radius of [32, 29, 35, 26]) {
+      for (const da of [0, 0.18, -0.18, 0.36, -0.36]) {
+        const ang = base + (k / count) * Math.PI * 2 + da;
+        const x = Math.cos(ang) * radius;
+        const z = Math.sin(ang) * radius;
+        if (Math.abs(x) < ARENA_HALF - 4 && Math.abs(z) < ARENA_HALF - 4 && !isSpotBlocked(x, z, 2.2)) {
+          spot = { x, z };
+          break;
+        }
+      }
+      if (spot) break;
+    }
+    if (!spot) continue;
+    spawnEnemy('shieldNode', false, { x: spot.x, z: spot.z, y: 0 });
+    placed++;
+  }
+  if (placed === 0) return;
+  boss.shielded = true;
+  const msg = `SHIELD ONLINE // シールドパイロン ${placed}基を全て壊すまでボスは無敵`;
+  showAnnouncement(msg);
+  if (mpActive && mp.isHost) mp.broadcastAnnouncement(msg);
+  updateBossHUD();
+}
+
+// Every frame (all clients): shield state (authority only), bubble + pylon tether visuals
+function updateRaidShield(dt) {
+  const boss = enemies.find(e => e.isRaidBoss);
+  const mpActive = typeof mp !== 'undefined' && mp.active;
+  const authority = !(mpActive && mp.isGuest());
+  const t = performance.now() / 1000;
+
+  if (boss && authority) {
+    const nodesAlive = enemies.some(n => n.isShieldNode && n.hp > 0);
+    if (boss.shielded && !nodesAlive) {
+      boss.shielded = false;
+      boss.shieldRecharge = RAID_SHIELD_RECHARGE;
+      const msg = 'SHIELD DOWN // 今がチャンス！ボスに攻撃が通る';
+      showAnnouncement(msg);
+      sfx.playExplosion();
+      if (mpActive && mp.isHost) mp.broadcastAnnouncement(msg);
+      updateBossHUD();
+    }
+  }
+
+  if (boss && boss.shieldBubble) {
+    const b = boss.shieldBubble;
+    if (b.visible !== !!boss.shielded) {
+      b.visible = !!boss.shielded;
+      updateBossHUD();
+    }
+    if (b.visible) {
+      b.userData.lattice.rotation.y += dt * 0.6;
+      b.userData.lattice.rotation.x += dt * 0.25;
+      b.userData.shellMat.opacity = 0.13 + 0.06 * Math.sin(t * 4);
+      b.scale.setScalar(1 + 0.025 * Math.sin(t * 3));
+    }
+  }
+
+  for (const n of enemies) {
+    if (!n.isShieldNode) continue;
+    if (n.pylonCrystal) {
+      n.pylonCrystal.rotation.y += dt * 1.8;
+      n.pylonCrystal.position.y = 3.35 + Math.sin(t * 2.5 + n.id) * 0.15;
+    }
+    // Energy tether from the crystal to the boss (local coords; pylons never rotate)
+    if (boss) {
+      if (!n.tether) {
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+        n.tether = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0x66ccff, transparent: true, opacity: 0.7 }));
+        n.tether.frustumCulled = false;
+        n.tether.raycast = () => {};
+        n.group.add(n.tether);
+      }
+      const arr = n.tether.geometry.attributes.position.array;
+      arr[0] = 0; arr[1] = 3.35; arr[2] = 0;
+      arr[3] = boss.group.position.x - n.group.position.x;
+      arr[4] = boss.group.position.y + boss.height * 0.55 - n.group.position.y;
+      arr[5] = boss.group.position.z - n.group.position.z;
+      n.tether.geometry.attributes.position.needsUpdate = true;
+      n.tether.material.opacity = 0.45 + 0.3 * Math.sin(t * 8 + n.id);
+    }
+  }
 }
 
 function spawnMeteorStrike(x, z, radius = 6.5, damage = 44, fromRemote = false) {
@@ -2005,6 +2271,9 @@ function triggerExplosion(centerPos, radius, baseDmg, color = 0xff6600, selfDama
   // Do not score post-mortem enemy kills or trigger wave clear if self-damage already ended the run
   if (game.gameOver) return;
 
+  // Boss attacks (meteors, ground slam) only hurt players
+  if (opts && opts.hostile) return;
+
   // In PvP or as a Co-op Guest (Host is enemy authority), skip local enemy damage loop
   if (typeof mp !== 'undefined' && mp.active && (mp.isPvP() || mp.isGuest())) return;
 
@@ -2020,7 +2289,7 @@ function triggerExplosion(centerPos, radius, baseDmg, color = 0xff6600, selfDama
       // Knockback away from blast
       const pushDir = e.group.position.clone().sub(centerPos);
       pushDir.y = 0;
-      if (pushDir.lengthSq() > 0.001) {
+      if (pushDir.lengthSq() > 0.001 && !e.isShieldNode) {
         pushDir.normalize();
         e.group.position.addScaledVector(pushDir, (1 - d / radius) * 3.2);
         resolveHorizontalCollisions(e.group.position, e.radius, e.hovers ? e.baseY : e.group.position.y);
@@ -2339,8 +2608,15 @@ function showPauseMenu() {
   mouseDownRight = false;
   setAds(false);
   document.getElementById('start-btn').textContent = '再開する';
-  document.getElementById('quit-btn').classList.remove('hidden');
+  document.getElementById('menu-overlay').classList.add('is-paused');
+  selectHomeTab('play');
+  const inMp = typeof mp !== 'undefined' && mp.active;
+  const quitBtn = document.getElementById('quit-btn');
+  quitBtn.textContent = !inMp ? 'タイトルに戻る' : (mp.isHost && !mp.soloEvent ? 'ルームを閉じてタイトルへ' : (mp.soloEvent ? 'タイトルに戻る' : 'マッチから抜ける'));
+  document.getElementById('end-match-btn').classList.toggle('hidden', !(inMp && mp.isHost));
+  quitBtn.classList.remove('hidden');
   document.getElementById('multi-btn').classList.add('hidden');
+  document.getElementById('title-boss-btn').classList.add('hidden');
   document.getElementById('menu-overlay').classList.remove('hidden');
 }
 
@@ -2384,6 +2660,7 @@ function switchWeapon(idx) {
   weaponMeshes.forEach((m, i) => {
     m.visible = i === idx;
   });
+  vmState.switchT = 1;
 
   document.querySelectorAll('.w-slot').forEach((el, i) => {
     el.classList.toggle('active', i === idx);
@@ -2399,12 +2676,22 @@ function setAds(active) {
   const scopeOverlay = document.getElementById('scope-overlay');
   const crosshair = document.getElementById('crosshair');
 
+  const adsScope = document.getElementById('ads-scope');
   if (active && w && w.scoped) {
     scopeOverlay.classList.remove('hidden');
+    adsScope.classList.remove('active');
+    crosshair.classList.add('hidden');
+    weaponGroup.visible = false;
+  } else if (active && w) {
+    // Simple sight picture for the other weapons
+    scopeOverlay.classList.add('hidden');
+    adsScope.dataset.weapon = w.id;
+    adsScope.classList.add('active');
     crosshair.classList.add('hidden');
     weaponGroup.visible = false;
   } else {
     scopeOverlay.classList.add('hidden');
+    adsScope.classList.remove('active');
     crosshair.classList.remove('hidden');
     weaponGroup.visible = true;
   }
@@ -2470,6 +2757,8 @@ function tryShoot() {
   // Recoil & Muzzle Flash
   p.recoilOffset = Math.min(0.14, p.recoilOffset + w.recoilPitch);
   weaponGroup.position.z = -0.34;
+  vmState.kick = 1;
+  vmState.glow = 1;
   muzzleFlashMesh.visible = !p.isAds;
   muzzleLight.color.setHex(w.color);
   muzzleLight.intensity = 3.0;
@@ -2605,8 +2894,18 @@ function tryShoot() {
   }
 }
 
+function showShieldBlocked(hitPoint, silentHit = false) {
+  if (!silentHit) sfx.playHit(false);
+  spawnHitParticles(hitPoint, 0x66ccff, 4);
+  spawnFloatingDamage(hitPoint, 0, false, 'SHIELD');
+}
+
 function damageEnemy(enemy, dmg, isHeadshot, hitPoint, silentHit = false, forceHeadshotMarker = false, skipHostStat = false) {
   if (enemy.hp <= 0) return;
+  if (enemy.isRaidBoss && enemy.shielded) {
+    showShieldBlocked(hitPoint, silentHit);
+    return;
+  }
 
   enemy.hp -= dmg;
   if (!skipHostStat && typeof mp !== 'undefined' && mp.active && mp.isHost && mp.isCoop()) {
@@ -2699,7 +2998,7 @@ function killEnemy(enemy, isHeadshot) {
   }
 }
 
-function spawnFloatingDamage(worldPos, dmg, isCrit) {
+function spawnFloatingDamage(worldPos, dmg, isCrit, text = null) {
   const projected = worldPos.clone().project(camera);
   if (projected.z > 1) return;
 
@@ -2707,8 +3006,8 @@ function spawnFloatingDamage(worldPos, dmg, isCrit) {
   const y = (-(projected.y * 0.5) + 0.5) * window.innerHeight + (Math.random() - 0.5) * 24;
 
   const el = document.createElement('div');
-  el.className = 'dmg-num' + (isCrit ? ' crit' : '');
-  el.textContent = isCrit ? `CRITICAL ${dmg}!` : dmg;
+  el.className = 'dmg-num' + (isCrit ? ' crit' : '') + (text ? ' shield' : '');
+  el.textContent = text || (isCrit ? `CRITICAL ${dmg}!` : dmg);
   el.style.left = `${x}px`;
   el.style.top = `${y}px`;
 
@@ -2736,7 +3035,10 @@ function updateBossHUD() {
   }
   container.classList.remove('hidden');
   const phaseTag = boss.isRaidBoss ? ` [PHASE ${boss.bossPhase || 1}/3]` : '';
-  document.getElementById('boss-name').textContent = `${boss.name}${phaseTag} // HP ${Math.max(0, Math.ceil(boss.hp)).toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
+  const pylonsLeft = boss.shielded ? enemies.filter(n => n.isShieldNode && n.hp > 0).length : 0;
+  const shieldTag = boss.shielded ? ` [SHIELD // パイロン残り ${pylonsLeft}]` : '';
+  container.classList.toggle('shielded', !!boss.shielded);
+  document.getElementById('boss-name').textContent = `${boss.name}${phaseTag}${shieldTag} // HP ${Math.max(0, Math.ceil(boss.hp)).toLocaleString()} / ${boss.maxHp.toLocaleString()}`;
   const pct = Math.max(0, Math.min(100, (boss.hp / boss.maxHp) * 100));
   document.getElementById('boss-hp-fill').style.width = `${pct}%`;
 }
@@ -3335,15 +3637,57 @@ function updatePlayer(dt) {
   camera.rotation.x = Math.max(-maxCamPitch, Math.min(maxCamPitch, p.pitch + p.recoilOffset));
 
   // Viewmodel Bobbing & ADS positioning
-  const targetWx = p.isAds ? 0 : 0.28;
-  const targetWy = p.isAds ? -0.155 : -0.24;
-  const bob = (moveInput.lengthSq() > 0 && p.onGround && !p.isSliding)
-    ? Math.sin(performance.now() * (p.isSprinting ? 0.015 : 0.01)) * 0.015
-    : 0;
+  const nowMs = performance.now();
+  const moving = moveInput.lengthSq() > 0 && p.onGround && !p.isSliding;
+  const bob = moving ? Math.sin(nowMs * (p.isSprinting ? 0.015 : 0.01)) * 0.015 : 0;
+  const bobX = moving ? Math.cos(nowMs * (p.isSprinting ? 0.0075 : 0.005)) * 0.01 : 0;
+
+  // Reload dip (0 -> 1 -> 0 over the reload)
+  let reloadCurve = 0;
+  if (p.isReloading) {
+    const total = w.reloadTime / p.reloadSpeedMult;
+    const prog = Math.max(0, Math.min(1, 1 - p.reloadTimer / total));
+    reloadCurve = Math.sin(prog * Math.PI);
+  }
+  vmState.switchT = Math.max(0, vmState.switchT - dt * 4.5);
+  const sw = vmState.switchT * vmState.switchT;
+  const sprintPose = p.isSprinting && !p.isAds ? 1 : 0;
+
+  const targetWx = (p.isAds ? 0 : 0.28) + bobX - sprintPose * 0.04;
+  const targetWy = (p.isAds ? -0.155 : -0.24) - reloadCurve * 0.07 - sw * 0.3 - sprintPose * 0.04;
 
   weaponGroup.position.x += (targetWx - weaponGroup.position.x) * Math.min(1, dt * 14);
   weaponGroup.position.y += (targetWy + bob - weaponGroup.position.y) * Math.min(1, dt * 14);
   weaponGroup.position.z += (-0.45 - weaponGroup.position.z) * Math.min(1, dt * 14);
+
+  // Sway: the gun lags slightly behind mouse movement
+  let dYaw = p.yaw - vmState.prevYaw;
+  if (dYaw > Math.PI) dYaw -= Math.PI * 2;
+  if (dYaw < -Math.PI) dYaw += Math.PI * 2;
+  const dPitch = p.pitch - vmState.prevPitch;
+  vmState.prevYaw = p.yaw;
+  vmState.prevPitch = p.pitch;
+  const swayK = p.isAds ? 0.3 : 1;
+  const tSwayY = Math.max(-0.12, Math.min(0.12, dYaw * 3.2 * swayK));
+  const tSwayX = Math.max(-0.1, Math.min(0.1, dPitch * 3.2 * swayK));
+  vmState.swayY += (tSwayY - vmState.swayY) * Math.min(1, dt * 10);
+  vmState.swayX += (tSwayX - vmState.swayX) * Math.min(1, dt * 10);
+
+  vmState.kick = Math.max(0, vmState.kick - dt * 9);
+  weaponGroup.rotation.x = vmState.swayX + vmState.kick * 0.06 - reloadCurve * 0.55 - sw * 0.6 - sprintPose * 0.12;
+  weaponGroup.rotation.y = vmState.swayY + sprintPose * 0.5;
+  weaponGroup.rotation.z = reloadCurve * 0.45 + sprintPose * 0.25 + vmState.swayY * 0.6;
+
+  // Accent glow flash on fire + on-gun ammo readout
+  const vmGrp = weaponMeshes[p.currentWeaponIdx];
+  if (vmGrp && vmGrp.userData.accentMat) {
+    vmState.glow = Math.max(0, vmState.glow - dt * 6);
+    vmGrp.userData.accentMat.color.copy(vmGrp.userData.accentBase).lerp(_vmWhite, vmState.glow * 0.65);
+    if (vmGrp.userData.lastAmmo !== w.ammo) {
+      vmGrp.userData.lastAmmo = w.ammo;
+      drawGunAmmo(vmGrp, w.ammo, w.maxAmmo);
+    }
+  }
 
   // Update Stamina Bar
   const stamPct = Math.round((p.stamina / p.maxStamina) * 100);
@@ -3353,6 +3697,8 @@ function updatePlayer(dt) {
     HUD.staminaText.textContent = `${stamPct}%`;
   }
 }
+
+const _vmWhite = new THREE.Color(0xffffff);
 
 // ==================== ENEMY OBSTACLE AVOIDANCE ====================
 // Obstacles are axis-aligned boxes, so instead of full pathfinding an enemy whose straight line
@@ -3522,6 +3868,10 @@ function updateEnemiesAndProjectiles(dt) {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       const pos = e.group.position;
+      if (e.isShieldNode) {
+        e.hpBg.lookAt(camera.position);
+        continue;
+      }
       const tgt = (mpActive && mp.isHost)
         ? mp.getNearestAlivePlayer(pos)
         : { id: 'local', pos: p.pos, feetY: playerFeetY };
@@ -3550,9 +3900,9 @@ function updateEnemiesAndProjectiles(dt) {
           if (e.auraRing) e.auraRing.material.color.setHex(0xff4400);
           const msg = 'PHASE 2 // OVERDRIVE BARRAGE!';
           showAnnouncement(msg);
+          spawnShieldPylons(e, 3);
           sfx.playExplosion();
           game.shakeIntensity = Math.min(0.6, game.shakeIntensity + 0.35);
-          spawnHealthPickup(0, 0);
           spawnHealthPickup(22, 22);
           spawnHealthPickup(-22, -22);
           if (mpActive && mp.isHost) mp.broadcastAnnouncement(msg, 2);
@@ -3566,47 +3916,92 @@ function updateEnemiesAndProjectiles(dt) {
           if (e.auraRing) e.auraRing.material.color.setHex(0xff0055);
           const msg = 'FINAL PHASE // APOCALYPSE CORE!';
           showAnnouncement(msg);
+          spawnShieldPylons(e, 4);
           sfx.playExplosion();
           game.shakeIntensity = Math.min(0.6, game.shakeIntensity + 0.45);
-          spawnHealthPickup(0, 0);
           spawnHealthPickup(-22, 22);
-          spawnHealthPickup(22, -22);
           if (mpActive && mp.isHost) mp.broadcastAnnouncement(msg, 3);
           updateBossHUD();
         }
 
-        // Summon Elite escorts periodically
-        e.summonCooldown -= dt;
-        if (e.summonCooldown <= 0 && enemies.length < 7) {
-          e.summonCooldown = e.bossPhase === 3 ? 11.0 : 14.0;
-          spawnEnemy('runner', true);
-          if (e.bossPhase >= 2) spawnEnemy(Math.random() < 0.5 ? 'shooter' : 'grunt', true);
+        // Enrage timer: the longer the fight drags on, the deadlier it gets
+        e.raidTimer = (e.raidTimer || 0) + dt;
+        if (!e.enrageWarned && e.raidTimer >= RAID_ENRAGE_TIME - 60) {
+          e.enrageWarned = true;
+          const msg = 'WARNING // あと60秒で APEX OVERLORD が暴走（ENRAGE）します';
+          showAnnouncement(msg);
+          if (mpActive && mp.isHost) mp.broadcastAnnouncement(msg);
+        }
+        if (!e.enraged && e.raidTimer >= RAID_ENRAGE_TIME) {
+          e.enraged = true;
+          e.damage = Math.round(e.damage * 1.5);
+          e.speed *= 1.2;
+          const msg = 'ENRAGE // APEX OVERLORD 暴走！攻撃力・攻撃頻度が大幅上昇';
+          showAnnouncement(msg);
+          sfx.playExplosion();
+          game.shakeIntensity = Math.min(0.6, game.shakeIntensity + 0.4);
+          if (mpActive && mp.isHost) mp.broadcastAnnouncement(msg);
+        }
+        const rage = e.enraged ? 0.7 : 1; // cooldown multiplier
+
+        // Phase 3: shield re-deploys periodically after being broken
+        if (e.bossPhase === 3 && !e.shielded) {
+          e.shieldRecharge = (e.shieldRecharge === undefined ? RAID_SHIELD_RECHARGE : e.shieldRecharge) - dt;
+          if (e.shieldRecharge <= 0) {
+            e.shieldRecharge = RAID_SHIELD_RECHARGE;
+            spawnShieldPylons(e, 3);
+          }
         }
 
-        // Phase 2 & 3: 360-degree Radial Plasma Nova
+        // Summon Elite escorts periodically
+        e.summonCooldown -= dt;
+        if (e.summonCooldown <= 0 && enemies.length < 9) {
+          e.summonCooldown = (e.bossPhase === 3 ? 8.0 : (e.bossPhase === 2 ? 10.0 : 12.0)) * rage;
+          spawnEnemy('runner', true);
+          if (e.bossPhase >= 2) spawnEnemy(Math.random() < 0.5 ? 'shooter' : 'grunt', true);
+          if (e.bossPhase === 3) spawnEnemy('tank', true);
+        }
+
+        // Ground Slam: telegraphed shockwave around the boss when anyone gets close
+        e.slamCooldown = (e.slamCooldown === undefined ? 4 : e.slamCooldown) - dt;
+        if (e.slamCooldown <= 0) {
+          const near = ((mpActive && mp.isHost) ? mp.getAllAliveTargets() : [{ pos: p.pos }])
+            .some(tObj => Math.hypot(tObj.pos.x - pos.x, tObj.pos.z - pos.z) < RAID_SLAM_RADIUS + 1);
+          if (near) {
+            e.slamCooldown = (e.bossPhase === 3 ? 4.5 : 7.0) * rage;
+            spawnMeteorStrike(pos.x, pos.z, RAID_SLAM_RADIUS, e.bossPhase === 3 ? 60 : 45);
+          }
+        }
+
+        // 360-degree Radial Plasma Nova (Phase 2+; Phase 3 fires a second, offset slower ring)
         if (e.bossPhase >= 2) {
           e.novaCooldown -= dt;
           if (e.novaCooldown <= 0) {
-            e.novaCooldown = e.bossPhase === 3 ? 5.2 : 7.0;
-            const ringCount = e.bossPhase === 3 ? 16 : 12;
+            e.novaCooldown = (e.bossPhase === 3 ? 4.0 : 6.0) * rage;
+            const ringCount = e.bossPhase === 3 ? 22 : 16;
             const muzzleY = pos.y + e.muzzleY;
             _eFireMuzzle.set(pos.x, muzzleY, pos.z);
             sfx.playCharge(true);
-            for (let k = 0; k < ringCount; k++) {
-              const ang = (k / ringCount) * Math.PI * 2;
-              _eSpreadTarget.set(pos.x + Math.cos(ang) * 20, Math.max(1.2, tPos.y - 0.5), pos.z + Math.sin(ang) * 20);
-              spawnEnemyProjectile(_eFireMuzzle, _eSpreadTarget, Math.round(e.damage * 0.72), e.bossPhase === 3 ? 0xff0055 : 0xff7700, 24);
+            const waves = e.bossPhase === 3 ? 2 : 1;
+            for (let wv = 0; wv < waves; wv++) {
+              const offset = wv === 0 ? 0 : Math.PI / ringCount;
+              const speed = wv === 0 ? 24 : 16;
+              for (let k = 0; k < ringCount; k++) {
+                const ang = (k / ringCount) * Math.PI * 2 + offset;
+                _eSpreadTarget.set(pos.x + Math.cos(ang) * 20, Math.max(1.2, tPos.y - 0.5), pos.z + Math.sin(ang) * 20);
+                spawnEnemyProjectile(_eFireMuzzle, _eSpreadTarget, Math.round(e.damage * 0.72), e.bossPhase === 3 ? 0xff0055 : 0xff7700, speed);
+              }
             }
           }
         }
 
-        // Phase 2 & 3: Telegraphed Orbital Meteor Strikes around alive players
-        if (e.bossPhase >= 2) {
+        // Telegraphed Orbital Meteor Strikes around alive players (Phase 1 lighter, ramps up)
+        {
           e.meteorCooldown -= dt;
           if (e.meteorCooldown <= 0) {
-            e.meteorCooldown = e.bossPhase === 3 ? 3.8 : 6.2;
+            e.meteorCooldown = (e.bossPhase === 3 ? 3.0 : (e.bossPhase === 2 ? 5.0 : 8.0)) * rage;
             const targets = (mpActive && mp.isHost) ? mp.getAllAliveTargets() : [{ pos: p.pos }];
-            const strikesPerTarget = e.bossPhase === 3 ? 2 : 1;
+            const strikesPerTarget = e.bossPhase === 3 ? 3 : (e.bossPhase === 2 ? 2 : 1);
             targets.forEach(tObj => {
               for (let sIdx = 0; sIdx < strikesPerTarget; sIdx++) {
                 const ox = sIdx === 0 ? 0 : (Math.random() - 0.5) * 11;
@@ -3728,7 +4123,7 @@ function updateEnemiesAndProjectiles(dt) {
         if (e.chargeTimer <= 0) {
           if (e.chargeMesh) e.chargeMesh.visible = false;
           e.attackCooldown = e.isRaidBoss
-            ? (e.bossPhase === 3 ? 1.1 : (e.bossPhase === 2 ? 1.35 : 1.55))
+            ? (e.bossPhase === 3 ? 0.95 : (e.bossPhase === 2 ? 1.2 : 1.4)) * (e.enraged ? 0.7 : 1)
             : (e.isBoss ? 1.55 : (2.1 + Math.random() * 0.8));
           _eFireMuzzle.set(pos.x, pos.y + e.muzzleY, pos.z);
           if (hasLineOfSight(_eFireMuzzle, _eAimPos)) {
@@ -3782,7 +4177,7 @@ function updateEnemiesAndProjectiles(dt) {
       removeAndDispose(ms.mesh);
       meteorStrikes.splice(i, 1);
       // Visual explosion + damage to local player if caught in blast ring
-      triggerExplosion(impactPos, ms.radius, ms.damage, 0xff2244, 1.0, { fromRemote: true });
+      triggerExplosion(impactPos, ms.radius, ms.damage, 0xff2244, 1.0, { fromRemote: true, hostile: true });
     }
   }
 
@@ -4137,7 +4532,7 @@ function drawMinimap() {
     const clampedX = dist > cx - 6 ? cx + ((rx - cx) / dist) * (cx - 6) : rx;
     const clampedY = dist > cy - 6 ? cy + ((rz - cy) / dist) * (cy - 6) : rz;
 
-    radarCtx.fillStyle = e.isBoss ? '#ffdd00' : (e.isElite ? '#ffc400' : (e.typeKey === 'tank' ? '#ff9900' : '#ff0055'));
+    radarCtx.fillStyle = e.isShieldNode ? '#66ccff' : (e.isBoss ? '#ffdd00' : (e.isElite ? '#ffc400' : (e.typeKey === 'tank' ? '#ff9900' : '#ff0055')));
     radarCtx.beginPath();
     radarCtx.arc(clampedX, clampedY, e.isBoss ? 6.5 : (e.typeKey === 'tank' ? 5 : 3.5), 0, Math.PI * 2);
     radarCtx.fill();
@@ -4533,8 +4928,12 @@ function quitToTitle() {
   document.getElementById('hud').classList.add('hidden');
   document.getElementById('shop-prompt').classList.add('hidden');
   document.getElementById('quit-btn').classList.add('hidden');
+  document.getElementById('end-match-btn').classList.add('hidden');
   document.getElementById('multi-btn').classList.remove('hidden');
+  document.getElementById('title-boss-btn').classList.remove('hidden');
   document.getElementById('start-btn').textContent = 'ソロで遊ぶ';
+  document.getElementById('menu-overlay').classList.remove('is-paused');
+  updateHomeProfile();
   document.getElementById('menu-overlay').classList.remove('hidden');
   document.getElementById('victory-overlay').classList.add('hidden');
   document.getElementById('multi-overlay').classList.add('hidden');
@@ -4549,7 +4948,10 @@ function resetAndStartGame(skipWaveStart = false) {
   clearArenaObjects();
   clearTransientUI();
   document.getElementById('quit-btn').classList.add('hidden');
+  document.getElementById('end-match-btn').classList.add('hidden');
   document.getElementById('multi-btn').classList.add('hidden');
+  document.getElementById('title-boss-btn').classList.add('hidden');
+  document.getElementById('menu-overlay').classList.remove('is-paused');
   document.getElementById('victory-overlay').classList.add('hidden');
   document.getElementById('multi-overlay').classList.add('hidden');
 
@@ -4686,6 +5088,11 @@ function applySensitivity(val) {
   game.sensitivity = val;
   sensSlider.value = String(val);
   document.getElementById('sens-val').textContent = val.toFixed(1);
+  // Keep the lobby's copy of the slider in sync
+  const mpSens = document.getElementById('mp-sens-slider');
+  if (mpSens) mpSens.value = String(val);
+  const mpSensVal = document.getElementById('mp-sens-val');
+  if (mpSensVal) mpSensVal.textContent = val.toFixed(1);
 }
 
 function applyBgmVolume(percent) {
@@ -4732,6 +5139,11 @@ sensSlider.addEventListener('input', (e) => {
   saveSettings();
 });
 
+document.getElementById('mp-sens-slider').addEventListener('input', (e) => {
+  applySensitivity(parseFloat(e.target.value));
+  saveSettings();
+});
+
 bgmSlider.addEventListener('input', (e) => {
   applyBgmVolume(parseInt(e.target.value, 10));
   saveSettings();
@@ -4757,6 +5169,214 @@ invertYBtn.addEventListener('click', (e) => {
 });
 
 loadSettings();
+
+// ==================== HOME SCREEN ====================
+function selectHomeTab(name) {
+  document.querySelectorAll('.title-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.title-panel').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== name));
+}
+
+document.querySelectorAll('.title-tab').forEach(tab => {
+  tab.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    selectHomeTab(tab.dataset.tab);
+  });
+});
+
+let homeSelectedMode = 'solo';
+function selectHomeMode(mode) {
+  homeSelectedMode = mode;
+  document.querySelectorAll('.home-mode').forEach(card => {
+    const on = card.dataset.mode === mode;
+    card.classList.toggle('active', on);
+    card.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const playBtn = document.getElementById('play-btn');
+  playBtn.classList.toggle('raid', mode === 'raid');
+}
+
+document.querySelectorAll('.home-mode').forEach(card => {
+  card.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    selectHomeMode(card.dataset.mode);
+  });
+  card.addEventListener('dblclick', () => document.getElementById('play-btn').click());
+});
+
+document.querySelectorAll('[data-select-mode]').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    selectHomeMode(btn.dataset.selectMode);
+  });
+});
+
+document.getElementById('play-btn').addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  if (homeSelectedMode === 'multi') document.getElementById('multi-btn').click();
+  else if (homeSelectedMode === 'raid') document.getElementById('title-boss-btn').click();
+  else document.getElementById('start-btn').click();
+});
+
+// ==================== WEAPON SKINS ====================
+const WEAPON_SKINS = [
+  { id: 'standard', name: 'STANDARD', desc: '標準の配色', accent: null, metal: 0x2c374b, dark: 0x18202c },
+  { id: 'crimson', name: 'CRIMSON', desc: '深い赤の装甲', accent: 0xff2244, metal: 0x3d1820, dark: 0x1c0a0e },
+  { id: 'gold', name: 'ROYAL GOLD', desc: '金のフレーム', accent: 0xffd24a, metal: 0x7a6328, dark: 0x2e2410 },
+  { id: 'void', name: 'VOID', desc: '紫に光る闇', accent: 0xb44dff, metal: 0x221a38, dark: 0x0c0916 },
+  { id: 'toxic', name: 'TOXIC', desc: '毒々しい緑', accent: 0x9dff2e, metal: 0x23301c, dark: 0x0f160b },
+  { id: 'glacier', name: 'GLACIER', desc: '氷の白銀', accent: 0x8fe6ff, metal: 0xb8c7d6, dark: 0x5d6d80 },
+  { id: 'sunset', name: 'SUNSET', desc: '夕焼けのオレンジ', accent: 0xff7a1a, metal: 0x3b2a22, dark: 0x1a110c }
+];
+const SKIN_STORAGE_KEY = 'cyber_arena_skins';
+let equippedSkins = {};
+try {
+  equippedSkins = JSON.parse(storageGet(SKIN_STORAGE_KEY) || '{}') || {};
+} catch (err) {
+  equippedSkins = {};
+}
+let skinPreviewIdx = 0;
+
+function applyWeaponSkin(idx, skinId) {
+  const grp = weaponMeshes[idx];
+  const w = BASE_WEAPONS[idx];
+  const skin = WEAPON_SKINS.find(sk => sk.id === skinId) || WEAPON_SKINS[0];
+  if (!grp || !w) return;
+  const accent = skin.accent === null ? w.color : skin.accent;
+  grp.userData.accentBase.setHex(accent);
+  grp.userData.accentMat.color.setHex(accent);
+  grp.userData.glassMat.color.setHex(accent);
+  grp.userData.gunMat.color.setHex(skin.metal);
+  grp.userData.darkMat.color.setHex(skin.dark);
+  grp.userData.cssColor = '#' + new THREE.Color(accent).getHexString();
+  grp.userData.lastAmmo = -1;
+  drawGunAmmo(grp, w.magSize, w.magSize);
+}
+
+function equipSkin(idx, skinId) {
+  equippedSkins[BASE_WEAPONS[idx].id] = skinId;
+  storageSet(SKIN_STORAGE_KEY, JSON.stringify(equippedSkins));
+  applyWeaponSkin(idx, skinId);
+  renderSkinsPanel();
+}
+
+function renderSkinsPanel() {
+  const list = document.getElementById('skin-weapon-list');
+  const grid = document.getElementById('skin-grid');
+  if (!list || !grid) return;
+  list.innerHTML = '';
+  BASE_WEAPONS.forEach((w, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'skin-weapon' + (i === skinPreviewIdx ? ' active' : '');
+    b.innerHTML = `<span>${i + 1}</span>${w.name}`;
+    b.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      skinPreviewIdx = i;
+      renderSkinsPanel();
+    });
+    list.appendChild(b);
+  });
+
+  const w = BASE_WEAPONS[skinPreviewIdx];
+  const current = equippedSkins[w.id] || 'standard';
+  document.getElementById('skin-weapon-name').textContent = w.name;
+  document.getElementById('skin-equipped-name').textContent = (WEAPON_SKINS.find(sk => sk.id === current) || WEAPON_SKINS[0]).name;
+
+  grid.innerHTML = '';
+  WEAPON_SKINS.forEach(sk => {
+    const accent = sk.accent === null ? w.color : sk.accent;
+    const toCss = hex => '#' + new THREE.Color(hex).getHexString();
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'skin-card' + (sk.id === current ? ' equipped' : '');
+    card.innerHTML = `
+      <span class="skin-swatch" style="background: linear-gradient(135deg, ${toCss(sk.dark)} 0 45%, ${toCss(sk.metal)} 45% 75%, ${toCss(accent)} 75% 100%)"></span>
+      <strong>${sk.name}</strong>
+      <span>${sk.id === current ? '装備中' : sk.desc}</span>
+    `;
+    card.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      equipSkin(skinPreviewIdx, sk.id);
+    });
+    grid.appendChild(card);
+  });
+}
+
+BASE_WEAPONS.forEach((w, i) => applyWeaponSkin(i, equippedSkins[w.id] || 'standard'));
+renderSkinsPanel();
+
+// 3D showcase: on the title screen's skin tab the selected gun floats and turns behind the menu
+const showcaseLight = new THREE.PointLight(0xffffff, 0, 6);
+showcaseLight.position.set(0.2, 0.6, 0.4);
+camera.add(showcaseLight);
+let vmShowcaseOn = false;
+
+function updateWeaponShowcase(dt) {
+  const menu = document.getElementById('menu-overlay');
+  const skinsTab = document.querySelector('.title-tab.active[data-tab="skins"]');
+  const onTitle = !game.running && !menu.classList.contains('hidden');
+  const want = onTitle && !!skinsTab;
+  if (want) {
+    vmShowcaseOn = true;
+    weaponGroup.visible = true;
+    weaponMeshes.forEach((m, i) => {
+      m.visible = i === skinPreviewIdx;
+      m.children.forEach(ch => { if (ch.userData.isArm) ch.visible = false; });
+    });
+    muzzleFlashMesh.visible = false;
+    const t = performance.now() / 1000;
+    weaponGroup.position.set(0.72, -0.08, -1.15);
+    weaponGroup.rotation.set(0.12 + Math.sin(t * 0.8) * 0.04, Math.PI / 2 + Math.sin(t * 0.5) * 0.45, 0);
+    showcaseLight.intensity = 2.2;
+  } else if (vmShowcaseOn) {
+    vmShowcaseOn = false;
+    showcaseLight.intensity = 0;
+    weaponMeshes.forEach((m, i) => {
+      m.visible = i === game.player.currentWeaponIdx;
+      m.children.forEach(ch => { if (ch.userData.isArm) ch.visible = true; });
+    });
+    weaponGroup.position.set(0.28, -0.24, -0.45);
+    weaponGroup.rotation.set(0, 0, 0);
+    weaponGroup.visible = !game.player.isAds;
+  } else if (onTitle) {
+    // Keep the idle first-person gun out of the way behind the home screen
+    weaponGroup.visible = false;
+  } else if (game.running && !weaponGroup.visible && !game.player.isAds) {
+    weaponGroup.visible = true;
+  }
+}
+
+// BOSS tab shortcuts
+document.querySelectorAll('[data-boss-go]').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    const go = btn.dataset.bossGo;
+    if (go === 'multi') document.getElementById('multi-btn').click();
+    else if (go === 'raid') document.getElementById('title-boss-btn').click();
+    else document.getElementById('start-btn').click();
+  });
+});
+
+function updateHomeProfile() {
+  const name = storageGet('cyber_arena_player_name') || 'PILOT';
+  document.getElementById('home-player-name').textContent = name;
+  document.getElementById('home-avatar').textContent = name.charAt(0).toUpperCase();
+  const records = loadRecords();
+  const best = Math.max(game.bestScore || 0, (records[0] || { score: 0 }).score);
+  document.getElementById('home-best-score').textContent = best.toLocaleString();
+  document.getElementById('career-best').textContent = best.toLocaleString();
+  document.getElementById('career-wave').textContent = records.length ? String(Math.max(...records.map(r => r.wave || 0))) : '-';
+  document.getElementById('career-kills').textContent = records.reduce((sum, r) => sum + (r.kills || 0), 0).toLocaleString();
+}
+updateHomeProfile();
+
+document.getElementById('title-boss-btn').addEventListener('click', (e) => {
+  e.currentTarget.blur();
+  if (typeof mp !== 'undefined') {
+    sfx.init();
+    mp.startSoloEventBoss();
+  }
+});
 
 renderRecords(document.getElementById('menu-records'), -1);
 
@@ -4787,6 +5407,8 @@ window.addEventListener('resize', () => {
 // ==================== MAIN ANIMATION LOOP ====================
 let lastTime = performance.now();
 
+let titleOrbitAngle = 0.6;
+
 function animate(now) {
   requestAnimationFrame(animate);
 
@@ -4812,6 +5434,17 @@ function animate(now) {
     drawMinimap();
     // Circuit traces on enemy skins flow upward
     ENEMY_CIRCUIT_TEX.offset.y = (ENEMY_CIRCUIT_TEX.offset.y - dt * 0.25) % 1;
+  }
+
+  if (game.running && !game.gameOver) updateRaidShield(dt);
+
+  updateWeaponShowcase(dt);
+
+  // Title / lobby: slowly orbit the arena behind the menu
+  if (!game.running && !mpActive) {
+    titleOrbitAngle += dt * 0.08;
+    camera.position.set(Math.cos(titleOrbitAngle) * 46, 17 + Math.sin(titleOrbitAngle * 0.7) * 3, Math.sin(titleOrbitAngle) * 46);
+    camera.lookAt(0, 3, 0);
   }
 
   renderer.render(scene, camera);

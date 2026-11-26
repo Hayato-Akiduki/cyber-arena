@@ -15,15 +15,47 @@
   const DM_TARGET_KILLS = 10;
   const DUEL_TARGET_ROUNDS = 5;
   const SYNC_INTERVAL = 0.05; // 20Hz state sync
+  const REVIVE_RADIUS = 3.2;       // stand this close to a downed teammate...
+  const REVIVE_TIME = 3.0;         // ...for this many seconds to revive them
+  const REVIVE_HP_FRAC = 0.6;      // revived players come back with 60% HP
+  const REVIVE_CORE_MAX = 2;       // max revive cores on the field at once
+  const REVIVE_CORE_FALLBACK = 25; // seconds someone stays downed before a core spawns anyway
+  const REVIVE_CORE_PICK_RADIUS = 1.7;
 
+  // Players use cool colors only so they never look like enemies (enemies are red / magenta / orange / purple)
   const PLAYER_COLORS = [
     { hex: 0x00f0ff, css: '#00f0ff' },
-    { hex: 0xff0066, css: '#ff0066' },
-    { hex: 0xffdd00, css: '#ffdd00' },
     { hex: 0x00ff88, css: '#00ff88' },
-    { hex: 0xbb44ff, css: '#bb44ff' },
-    { hex: 0xff7700, css: '#ff7700' }
+    { hex: 0x4d8dff, css: '#4d8dff' },
+    { hex: 0xe8f4ff, css: '#e8f4ff' },
+    { hex: 0xb6ff3b, css: '#b6ff3b' },
+    { hex: 0x66ddcc, css: '#66ddcc' }
   ];
+
+  // Floating marker above a player's head: green chevron = ally, red = opponent. Visible through walls.
+  function createIffMarker(isAlly) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 64;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    const col = isAlly ? '#33ff99' : '#ff3344';
+    ctx.fillStyle = col;
+    ctx.strokeStyle = 'rgba(0, 0, 0, 0.7)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(10, 14);
+    ctx.lineTo(54, 14);
+    ctx.lineTo(32, 50);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+    const tex = new THREE.CanvasTexture(canvas);
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(0.55, 0.55, 1);
+    sprite.renderOrder = 10;
+    return sprite;
+  }
 
   // Well-spaced arena spawn points with facing yaw toward center
   const SPAWN_POINTS = [
@@ -67,7 +99,7 @@
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.fillStyle = 'rgba(5, 10, 22, 0.78)';
       ctx.fillRect(14, 6, 228, 34);
-      ctx.strokeStyle = isAlly ? '#00ff88' : colorCss;
+      ctx.strokeStyle = isAlly ? '#33ff99' : '#ff3344';
       ctx.lineWidth = 2;
       ctx.strokeRect(14, 6, 228, 34);
 
@@ -133,7 +165,7 @@
     visor.position.set(0, 1.93, -0.29);
     visor.raycast = () => {};
     group.add(visor);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const eyeMat = new THREE.MeshBasicMaterial({ color: isAlly ? 0xccffff : 0xff2233 });
     [-1, 1].forEach(side => {
       const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), eyeMat);
       eye.position.set(side * 0.18, 1.93, -0.31);
@@ -150,6 +182,21 @@
     const plate = createNameplateSprite(name, colorInfo.css);
     plate.sprite.position.set(0, 2.75, 0);
     group.add(plate.sprite);
+
+    const marker = createIffMarker(isAlly);
+    marker.position.set(0, 3.35, 0);
+    group.add(marker);
+
+    if (isAlly) {
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.62, 0.78, 32),
+        new THREE.MeshBasicMaterial({ color: 0x33ff99, side: THREE.DoubleSide, transparent: true, opacity: 0.7, depthWrite: false })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.05;
+      ring.raycast = () => {};
+      group.add(ring);
+    }
 
     scene.add(group);
     return {
@@ -217,7 +264,7 @@
 
     getCoopHpScale(isRaidBoss) {
       const n = this.getPlayerCount();
-      return isRaidBoss ? (1 + (n - 1) * 0.75) : (1 + (n - 1) * 0.45);
+      return isRaidBoss ? (1 + (n - 1) * 0.9) : (1 + (n - 1) * 0.45);
     },
 
     getCoopCountScale() {
@@ -250,7 +297,10 @@
       }
       document.getElementById('multi-overlay').classList.add('hidden');
       if (!game.running) {
-        document.getElementById('menu-overlay').classList.remove('hidden');
+        const menu = document.getElementById('menu-overlay');
+        menu.classList.remove('is-paused');
+        if (typeof updateHomeProfile === 'function') updateHomeProfile();
+        menu.classList.remove('hidden');
       }
     },
 
@@ -263,6 +313,8 @@
     },
 
     createRoom() {
+      this.rankByChosen = false;
+      this.rankBy = this.mode === 'event_boss' ? 'damage' : 'kills';
       if (typeof Peer === 'undefined') {
         this.setStatus('mp-setup-status', 'PeerJSの読み込みに失敗しました。オフライン環境では「1人でボスに挑戦」をご利用ください。', true);
         return;
@@ -369,6 +421,7 @@
 
     // Launch Event Raid Boss immediately in solo mode without needing PeerJS/network
     startSoloEventBoss() {
+      this.rankBy = 'damage';
       this.disconnectAndReset();
       this.readPlayerName();
       this.isHost = true;
@@ -467,6 +520,7 @@
         type: 'lobby_state',
         roomCode: this.roomCode,
         mode: this.mode,
+        rankBy: this.rankBy || 'kills',
         players: list,
         started: this.active
       });
@@ -500,6 +554,11 @@
       const modeSelect = document.getElementById('mp-lobby-mode-select');
       modeSelect.value = this.mode;
       modeSelect.disabled = !this.isHost;
+      const rankSelect = document.getElementById('mp-rank-select');
+      if (rankSelect) {
+        rankSelect.value = this.rankBy || 'kills';
+        rankSelect.disabled = !this.isHost;
+      }
 
       const startBtn = document.getElementById('mp-start-match-btn');
       startBtn.classList.toggle('hidden', !this.isHost);
@@ -607,6 +666,7 @@
     },
 
     beginLocalMatch(mode, spawnIdx) {
+      this.clearReviveObjects();
       this.active = true;
       this.mode = mode;
       this.localDead = false;
@@ -863,6 +923,7 @@
     },
 
     showVictoryScreen(victory, title, subtitle, scores) {
+      this.clearReviveObjects();
       game.gameOver = true;
       game.running = false;
       game.inShop = false;
@@ -885,7 +946,11 @@
       titleEl.textContent = title;
       titleEl.className = 'game-title' + (victory ? '' : ' danger-text');
       document.getElementById('victory-subtitle').textContent = subtitle;
-      this.renderScoreboardRows(document.getElementById('victory-scoreboard'), scores);
+      this.lastVictoryScores = scores || [];
+      this.victoryRankBy = this.rankBy || 'kills';
+      this.renderVictoryBoard();
+      document.getElementById('end-match-btn').classList.add('hidden');
+      document.getElementById('menu-overlay').classList.add('hidden');
 
       const lobbyBtn = document.getElementById('victory-lobby-btn');
       lobbyBtn.textContent = this.soloEvent ? 'もう一度挑戦する' : 'ロビーに戻る';
@@ -964,6 +1029,10 @@
     },
 
     onGuestHitEnemy(enemy, dmg, isHead, point, silentHit = false, forceHeadshotMarker = false) {
+      if (enemy.isRaidBoss && enemy.shielded) {
+        showShieldBlocked(point, silentHit);
+        return;
+      }
       this.showLocalHitFeedback(point, dmg, isHead, silentHit, forceHeadshotMarker);
       this.sendToHost({
         type: 'enemy_hit',
@@ -1104,21 +1173,32 @@
         titleEl.textContent = killerName ? `KILLED BY ${killerName}` : 'ELIMINATED';
         subEl.textContent = 'ラウンド決着まで観戦中...';
       } else {
-        this.respawnTimer = 10.0;
+        this.respawnTimer = this.mode === 'event_boss' ? 30.0 : 15.0;
         titleEl.textContent = 'DOWNED!';
-        subEl.textContent = `味方が生存中… ${this.respawnTimer.toFixed(1)}s 後に自動復活`;
+        subEl.textContent = this.downedText();
       }
+    },
+
+    downedText() {
+      const auto = `${this.respawnTimer.toFixed(1)}s 後に自動復活`;
+      if (!this.reviveEnabled()) return `味方が生存中… ${auto}`;
+      const me = this.players.get(this.localId);
+      const prog = this.isHost
+        ? Math.min(1, ((me && me.reviveProgress) || 0) / REVIVE_TIME)
+        : (this.localReviveProgress || 0);
+      if (prog > 0) return `味方が復活させています… ${Math.round(prog * 100)}%（${auto}）`;
+      return `味方が近くに来るか、復活コアを拾うと復活（${auto}）`;
     },
 
     respawnLocalAt(sp) {
       this.localDead = false;
       this.respawnTimer = 0;
       const p = game.player;
-      p.pos.set(sp.x, p.eyeHeight, sp.z);
+      p.pos.set(sp.x, Number.isFinite(sp.y) ? Math.max(p.eyeHeight, sp.y) : p.eyeHeight, sp.z);
       p.vel.set(0, 0, 0);
       p.yaw = sp.yaw || 0;
       p.pitch = 0;
-      p.hp = p.maxHp;
+      p.hp = sp.hpFrac ? Math.max(1, Math.round(p.maxHp * sp.hpFrac)) : p.maxHp;
       p.stamina = p.maxStamina;
       p.invulnTimer = 1.8;
       p.isReloading = false;
@@ -1316,6 +1396,9 @@
     },
 
     onHostEnemyKilled(enemy, isHeadshot, credits) {
+      if ((enemy.isElite || enemy.isBoss) && this.reviveEnabled()) {
+        this.hostSpawnReviveCore(enemy.group.position.x, enemy.group.position.z);
+      }
       const shareCredits = Math.round(credits * 0.75);
       this.sendToAll({
         type: 'enemy_killed',
@@ -1391,13 +1474,18 @@
         pl.pitch = data.pitch;
         pl.hp = data.hp;
         pl.maxHp = data.maxHp;
-        pl.alive = data.alive;
+        // Ignore a stale "still dead" packet right after the host revived this player
+        if (data.alive || !(pl.reviveGraceUntil && performance.now() < pl.reviveGraceUntil)) {
+          pl.alive = data.alive;
+        }
         pl.sliding = data.sliding;
         const entry = this.ensureRemoteAvatar(pl);
         if (entry) {
           entry.targetPos.set(data.x, Math.max(0, data.y - 2.2), data.z);
           entry.targetYaw = data.yaw;
         }
+      } else if (data.type === 'revive_core_pickup') {
+        this.hostTryTakeReviveCore(data.id, peerId);
       } else if (data.type === 'pvp_hit') {
         data.attackerId = peerId;
         const attacker = this.players.get(peerId);
@@ -1484,6 +1572,7 @@
       } else if (data.type === 'lobby_state') {
         this.roomCode = data.roomCode;
         this.mode = data.mode;
+        if (data.rankBy) this.rankBy = data.rankBy;
         const nextIds = new Set();
         data.players.forEach(pl => {
           nextIds.add(pl.id);
@@ -1525,8 +1614,12 @@
         }
         this.updateMpBanner();
         this.renderScoreboard();
+      } else if (data.type === 'revive_core_spawn') {
+        this.addReviveCoreLocal(data.id, data.x, data.y, data.z);
+      } else if (data.type === 'revive_core_taken') {
+        this.removeReviveCoreLocal(data.id);
       } else if (data.type === 'respawn') {
-        this.respawnLocalAt({ x: data.pos[0], y: data.pos[1], z: data.pos[2], yaw: data.yaw });
+        this.respawnLocalAt({ x: data.pos[0], y: data.pos[1], z: data.pos[2], yaw: data.yaw, hpFrac: data.hpFrac });
       } else if (data.type === 'duel_round_start') {
         this.duelRound = data.round;
         this.duelPhase = 'fight';
@@ -1649,7 +1742,10 @@
     applyWorldStateAsGuest(data) {
       // Update remote players
       for (const sp of data.players) {
-        if (sp.id === this.localId) continue;
+        if (sp.id === this.localId) {
+          this.localReviveProgress = sp.rv || 0;
+          continue;
+        }
         let pl = this.players.get(sp.id);
         if (!pl) {
           pl = this.makePlayerRecord(sp.id, sp.name || 'PLAYER', sp.c || 0, false);
@@ -1662,6 +1758,7 @@
         pl.hp = sp.hp;
         pl.maxHp = sp.maxHp;
         pl.alive = sp.alive;
+        pl.reviveProgress = (sp.rv || 0) * REVIVE_TIME;
         pl.kills = sp.k;
         pl.deaths = sp.d;
         pl.roundsWon = sp.r;
@@ -1684,6 +1781,7 @@
           e.hp = se.hp;
           e.maxHp = se.mhp;
           e.bossPhase = se.ph || 1;
+          e.shielded = !!se.sh;
           const ratio = Math.max(0.001, e.hp / Math.max(1, e.maxHp));
           e.hpFg.scale.x = ratio;
           e.hpFg.position.x = -(1 - ratio) * (e.hpBarWidth * 0.5);
@@ -1727,6 +1825,287 @@
     },
 
     // ==================== PER-FRAME UPDATE ====================
+    // ==================== CO-OP REVIVE (beacons + revive cores) ====================
+    reviveEnabled() {
+      return this.active && this.isCoop() && !this.soloEvent && this.players.size > 1;
+    },
+
+    clearReviveObjects() {
+      if (this.reviveBeacons) {
+        for (const b of this.reviveBeacons.values()) removeAndDispose(b.group);
+        this.reviveBeacons.clear();
+      }
+      if (this.reviveCores) {
+        for (const c of this.reviveCores.values()) if (c.group) removeAndDispose(c.group);
+        this.reviveCores.clear();
+      }
+      this.reviveFallbackTimer = 0;
+      this.localReviveProgress = 0;
+      this.lastRaidPhaseSeen = 1;
+      const hint = document.getElementById('revive-hint');
+      if (hint) hint.classList.add('hidden');
+    },
+
+    createBeaconVisual(colorHex) {
+      const group = new THREE.Group();
+      const pillarMat = new THREE.MeshBasicMaterial({
+        color: colorHex, transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending
+      });
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 9, 16, 1, true), pillarMat);
+      pillar.position.y = 4.5;
+      group.add(pillar);
+
+      const ringMat = new THREE.MeshBasicMaterial({ color: colorHex, side: THREE.DoubleSide, transparent: true, opacity: 0.55 });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(REVIVE_RADIUS - 0.18, REVIVE_RADIUS, 48), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.06;
+      group.add(ring);
+
+      const fillMat = new THREE.MeshBasicMaterial({ color: 0x66ffcc, side: THREE.DoubleSide, transparent: true, opacity: 0.35, depthWrite: false });
+      const fill = new THREE.Mesh(new THREE.CircleGeometry(REVIVE_RADIUS - 0.2, 48), fillMat);
+      fill.rotation.x = -Math.PI / 2;
+      fill.position.y = 0.05;
+      fill.scale.setScalar(0.001);
+      group.add(fill);
+
+      // Floating cross marker
+      const crossMat = new THREE.MeshBasicMaterial({ color: 0x66ffcc });
+      const cross = new THREE.Group();
+      cross.add(new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.22, 0.22), crossMat));
+      cross.add(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.7, 0.22), crossMat));
+      cross.position.y = 3.1;
+      group.add(cross);
+
+      group.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
+      scene.add(group);
+      return { group, fill, cross, pillarMat };
+    },
+
+    createReviveCoreVisual() {
+      const group = new THREE.Group();
+      const core = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(0.42, 0),
+        new THREE.MeshBasicMaterial({ color: 0x66ffcc })
+      );
+      core.position.y = 1.1;
+      group.add(core);
+      const shell = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.75, 0),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, wireframe: true })
+      );
+      shell.position.y = 1.1;
+      group.add(shell);
+      const halo = new THREE.Mesh(
+        new THREE.SphereGeometry(0.9, 14, 10),
+        new THREE.MeshBasicMaterial({ color: 0x66ffcc, transparent: true, opacity: 0.18, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      halo.position.y = 1.1;
+      group.add(halo);
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.12, 0.12, 14, 8, 1, true),
+        new THREE.MeshBasicMaterial({ color: 0x66ffcc, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })
+      );
+      beam.position.y = 7;
+      group.add(beam);
+      group.traverse(o => { if (o.isMesh) o.raycast = () => {}; });
+      scene.add(group);
+      return { group, core, shell, halo };
+    },
+
+    addReviveCoreLocal(id, x, y, z) {
+      if (!this.reviveCores) this.reviveCores = new Map();
+      if (this.reviveCores.has(id)) return;
+      const vis = this.createReviveCoreVisual();
+      vis.group.position.set(x, y, z);
+      this.reviveCores.set(id, { id, x, y, z, ...vis, pendingUntil: 0, phase: Math.random() * 6 });
+    },
+
+    removeReviveCoreLocal(id) {
+      if (!this.reviveCores) return;
+      const c = this.reviveCores.get(id);
+      if (!c) return;
+      removeAndDispose(c.group);
+      this.reviveCores.delete(id);
+    },
+
+    // Host only: place a revive core and tell everyone
+    hostSpawnReviveCore(x, z, announce = true) {
+      if (!this.isHost || !this.reviveEnabled()) return;
+      if (!this.reviveCores) this.reviveCores = new Map();
+      if (this.reviveCores.size >= REVIVE_CORE_MAX) return;
+      const lim = ARENA_HALF - 3;
+      x = Math.max(-lim, Math.min(lim, x));
+      z = Math.max(-lim, Math.min(lim, z));
+      const y = getSurfaceHeightAt(x, z);
+      this.reviveCoreSeq = (this.reviveCoreSeq || 0) + 1;
+      const id = this.reviveCoreSeq;
+      this.addReviveCoreLocal(id, x, y, z);
+      this.sendToAll({ type: 'revive_core_spawn', id, x, y, z });
+      if (announce) {
+        const msg = '復活コアが出現！拾うと倒れた味方が全員復活';
+        showAnnouncement(msg);
+        this.broadcastAnnouncement(msg);
+      }
+    },
+
+    hostSpawnReviveCoreRandom() {
+      const sp = SPAWN_POINTS[Math.floor(Math.random() * SPAWN_POINTS.length)];
+      this.hostSpawnReviveCore(sp.x * 0.6, sp.z * 0.6);
+    },
+
+    // Host only: revive one downed player at the spot they went down
+    hostRevivePlayer(pl) {
+      if (!pl || pl.alive) return;
+      pl.alive = true;
+      pl.hp = Math.round((pl.maxHp || 100) * REVIVE_HP_FRAC);
+      pl.reviveProgress = 0;
+      pl.reviveGraceUntil = performance.now() + 1500;
+      const sp = { x: pl.x, y: pl.y, z: pl.z, yaw: pl.yaw, hpFrac: REVIVE_HP_FRAC };
+      if (pl.id === this.localId) {
+        this.respawnLocalAt(sp);
+      } else {
+        this.sendToPeer(pl.id, { type: 'respawn', pos: [sp.x, sp.y, sp.z], yaw: sp.yaw, hpFrac: REVIVE_HP_FRAC });
+      }
+    },
+
+    hostTryTakeReviveCore(id, pickerId) {
+      if (!this.isHost || !this.reviveCores || !this.reviveCores.has(id)) return;
+      const picker = this.players.get(pickerId);
+      if (!picker || !picker.alive) return;
+      const downed = Array.from(this.players.values()).filter(pl => !pl.alive);
+      if (downed.length === 0) return;
+      this.removeReviveCoreLocal(id);
+      this.sendToAll({ type: 'revive_core_taken', id });
+      downed.forEach(pl => this.hostRevivePlayer(pl));
+      const msg = `${picker.name} が復活コアを使用！ ${downed.map(pl => pl.name).join(' / ')} 復活`;
+      showAnnouncement(msg);
+      this.broadcastAnnouncement(msg);
+      sfx.playJumpPad();
+    },
+
+    updateRevive(dt) {
+      if (!this.reviveEnabled()) return;
+      if (!this.reviveBeacons) this.reviveBeacons = new Map();
+      if (!this.reviveCores) this.reviveCores = new Map();
+      const t = performance.now() / 1000;
+
+      // --- Host: revive progress, fallback cores, raid phase cores
+      if (this.isHost) {
+        let anyDowned = false;
+        for (const pl of this.players.values()) {
+          if (pl.alive) continue;
+          anyDowned = true;
+          const feetY = Math.max(0, pl.y - 2.2);
+          let reviver = null;
+          for (const other of this.players.values()) {
+            if (!other.alive || other.id === pl.id) continue;
+            const d = Math.hypot(other.x - pl.x, other.z - pl.z);
+            if (d <= REVIVE_RADIUS && Math.abs((other.y - 2.2) - feetY) < 3) { reviver = other; break; }
+          }
+          if (reviver) {
+            pl.reviveProgress = (pl.reviveProgress || 0) + dt;
+            if (pl.reviveProgress >= REVIVE_TIME) {
+              this.hostRevivePlayer(pl);
+              const msg = `${reviver.name} が ${pl.name} を復活！`;
+              showAnnouncement(msg);
+              this.broadcastAnnouncement(msg);
+            }
+          } else {
+            pl.reviveProgress = Math.max(0, (pl.reviveProgress || 0) - dt * 0.5);
+          }
+        }
+
+        if (anyDowned && this.reviveCores.size === 0) {
+          this.reviveFallbackTimer = (this.reviveFallbackTimer || 0) + dt;
+          if (this.reviveFallbackTimer >= REVIVE_CORE_FALLBACK) {
+            this.reviveFallbackTimer = 0;
+            this.hostSpawnReviveCoreRandom();
+          }
+        } else {
+          this.reviveFallbackTimer = 0;
+        }
+
+        const raid = enemies.find(e => e.isRaidBoss);
+        if (raid && raid.bossPhase > (this.lastRaidPhaseSeen || 1)) {
+          this.lastRaidPhaseSeen = raid.bossPhase;
+          this.hostSpawnReviveCoreRandom();
+        }
+      }
+
+      // --- Everyone: beacons for downed teammates
+      for (const pl of this.players.values()) {
+        let b = this.reviveBeacons.get(pl.id);
+        if (pl.alive) {
+          if (b) { removeAndDispose(b.group); this.reviveBeacons.delete(pl.id); }
+          continue;
+        }
+        if (!b) {
+          const color = PLAYER_COLORS[pl.colorIdx % PLAYER_COLORS.length];
+          b = this.createBeaconVisual(color.hex);
+          this.reviveBeacons.set(pl.id, b);
+        }
+        b.group.position.set(pl.x, Math.max(0, pl.y - 2.2), pl.z);
+        const prog = pl.id === this.localId && !this.isHost
+          ? (this.localReviveProgress || 0)
+          : Math.min(1, (pl.reviveProgress || 0) / REVIVE_TIME);
+        b.fill.scale.setScalar(Math.max(0.001, prog));
+        b.cross.rotation.y = t * 1.6;
+        b.cross.position.y = 3.1 + Math.sin(t * 2.4) * 0.2;
+        b.pillarMat.opacity = 0.16 + 0.1 * Math.sin(t * 4) + prog * 0.25;
+      }
+      for (const [id, b] of this.reviveBeacons.entries()) {
+        if (!this.players.has(id)) { removeAndDispose(b.group); this.reviveBeacons.delete(id); }
+      }
+
+      // --- Everyone: animate cores and try to pick them up
+      const p = game.player;
+      const anyTeammateDowned = Array.from(this.players.values()).some(pl => !pl.alive && pl.id !== this.localId);
+      for (const c of this.reviveCores.values()) {
+        c.core.rotation.y = t * 2;
+        c.core.rotation.x = t * 1.3;
+        c.shell.rotation.y = -t * 1.2;
+        c.group.position.y = c.y + Math.sin(t * 2.2 + c.phase) * 0.15;
+        c.halo.scale.setScalar(1 + 0.15 * Math.sin(t * 5 + c.phase));
+        if (this.localDead || !anyTeammateDowned) continue;
+        const d = Math.hypot(p.pos.x - c.x, p.pos.z - c.z);
+        const feet = p.pos.y - p.eyeHeight;
+        if (d <= REVIVE_CORE_PICK_RADIUS && Math.abs(feet - c.y) < 2.5) {
+          if (this.isHost) {
+            this.hostTryTakeReviveCore(c.id, this.localId);
+            break;
+          } else if (performance.now() > c.pendingUntil) {
+            c.pendingUntil = performance.now() + 600;
+            this.sendToHost({ type: 'revive_core_pickup', id: c.id });
+          }
+        }
+      }
+
+      // --- Local HUD hint
+      const hint = document.getElementById('revive-hint');
+      if (hint) {
+        let text = '';
+        if (!this.localDead) {
+          let nearest = null;
+          let nearestD = Infinity;
+          for (const pl of this.players.values()) {
+            if (pl.alive || pl.id === this.localId) continue;
+            const d = Math.hypot(p.pos.x - pl.x, p.pos.z - pl.z);
+            if (d < nearestD) { nearestD = d; nearest = pl; }
+          }
+          if (nearest) {
+            if (nearestD <= REVIVE_RADIUS) {
+              const prog = Math.min(1, (nearest.reviveProgress || 0) / REVIVE_TIME);
+              text = `${nearest.name} を復活中… ${Math.round(prog * 100)}%`;
+            } else {
+              text = `${nearest.name} がダウン中（${Math.round(nearestD)}m）光の柱の近くに立つか、復活コアを拾うと復活`;
+            }
+          }
+        }
+        if (hint.textContent !== text) hint.textContent = text;
+        hint.classList.toggle('hidden', !text);
+      }
+    },
+
     update(dt) {
       if (!this.active || !game.running || game.gameOver) return;
 
@@ -1744,6 +2123,8 @@
         me.sliding = game.player.isSliding;
       }
 
+      this.updateRevive(dt);
+
       // Respawn timer & spectator orbit when dead
       if (this.localDead) {
         this.spectateAngle += dt * 0.35;
@@ -1754,7 +2135,7 @@
           this.respawnTimer = Math.max(0, this.respawnTimer - dt);
           document.getElementById('respawn-sub').textContent = this.mode === 'pvp_dm'
             ? `リスポーンまで ${this.respawnTimer.toFixed(1)}s...`
-            : `味方が生存中… ${this.respawnTimer.toFixed(1)}s 後に自動復活`;
+            : this.downedText();
           if (this.respawnTimer <= 0) {
             if (this.isHost) {
               const sp = this.pickFarthestSpawn(this.localId);
@@ -1862,6 +2243,7 @@
             hp: Math.ceil(pl.hp),
             maxHp: pl.maxHp,
             alive: pl.alive,
+            rv: pl.alive ? 0 : +Math.min(1, (pl.reviveProgress || 0) / REVIVE_TIME).toFixed(2),
             k: pl.kills,
             d: pl.deaths,
             r: pl.roundsWon
@@ -1880,6 +2262,7 @@
               hp: Math.max(0, Math.ceil(e.hp)),
               mhp: e.maxHp,
               ph: e.bossPhase || 1,
+              sh: e.shielded ? 1 : 0,
               ch: e.chargeTimer > 0 ? 1 : 0
             }));
           }
@@ -1952,36 +2335,68 @@
       this.renderScoreboardRows(document.getElementById('scoreboard-rows'), this.serializeScores());
     },
 
-    renderScoreboardRows(container, scores) {
-      if (!container) return;
-      const sorted = [...scores].sort((a, b) => {
-        if (this.mode === 'pvp_duel') return (b.roundsWon - a.roundsWon) || (b.kills - a.kills);
-        if (this.mode === 'event_boss') return (b.damageDealt - a.damageDealt) || (b.kills - a.kills);
-        return (b.kills - a.kills) || (a.deaths - b.deaths);
+    // Rank by kills or damage (host picks in the lobby). Duel always ranks by rounds won first.
+    sortScores(scores, rankBy) {
+      const primary = rankBy === 'damage' ? 'damageDealt' : 'kills';
+      const secondary = rankBy === 'damage' ? 'kills' : 'damageDealt';
+      return [...scores].sort((a, b) => {
+        if (this.mode === 'pvp_duel' && b.roundsWon !== a.roundsWon) return b.roundsWon - a.roundsWon;
+        return ((b[primary] || 0) - (a[primary] || 0))
+          || ((b[secondary] || 0) - (a[secondary] || 0))
+          || ((a.deaths || 0) - (b.deaths || 0));
       });
+    },
 
-      const col3 = this.mode === 'pvp_duel' ? 'ROUNDS' : (this.mode === 'event_boss' ? 'DAMAGE' : 'KILLS');
-      const col4 = this.mode === 'pvp_duel' ? 'KILLS' : 'DEATHS';
+    renderScoreboardRows(container, scores, rankBy = this.rankBy || 'kills') {
+      if (!container) return;
+      const sorted = this.sortScores(scores, rankBy);
+      const isDuel = this.mode === 'pvp_duel';
+      const hl = key => (rankBy === key ? ' sb-sorted' : '');
       let html = `
         <div class="sb-row sb-header">
-          <span>#</span><span>PLAYER</span><span class="sb-num">${col3}</span><span class="sb-num">${col4}</span><span class="sb-num">STATE</span>
+          <span>#</span><span>PLAYER</span>
+          <span class="sb-num${hl('kills')}">KILLS</span>
+          <span class="sb-num${hl('damage')}">DAMAGE</span>
+          <span class="sb-num">DEATHS</span>
+          <span class="sb-num">${isDuel ? 'ROUNDS' : 'STATE'}</span>
         </div>
       `;
       sorted.forEach((pl, i) => {
         const color = PLAYER_COLORS[(pl.colorIdx || 0) % PLAYER_COLORS.length];
-        const v3 = this.mode === 'pvp_duel' ? pl.roundsWon : (this.mode === 'event_boss' ? pl.damageDealt.toLocaleString() : pl.kills);
-        const v4 = this.mode === 'pvp_duel' ? pl.kills : pl.deaths;
+        const last = isDuel
+          ? `<span class="sb-num">${pl.roundsWon || 0}</span>`
+          : `<span class="sb-num" style="color:${pl.alive ? '#00ff88' : '#ff5577'}">${pl.alive ? 'ALIVE' : 'DOWN'}</span>`;
         html += `
           <div class="sb-row ${pl.id === this.localId ? 'is-me' : ''}">
             <span>#${i + 1}</span>
             <span class="sb-name"><span class="sb-dot" style="background:${color.css}"></span>${this.escapeHtml(pl.name)}</span>
-            <span class="sb-num">${v3}</span>
-            <span class="sb-num">${v4}</span>
-            <span class="sb-num" style="color:${pl.alive ? '#00ff88' : '#ff5577'}">${pl.alive ? 'ALIVE' : 'DOWN'}</span>
+            <span class="sb-num${hl('kills')}">${pl.kills || 0}</span>
+            <span class="sb-num${hl('damage')}">${(pl.damageDealt || 0).toLocaleString()}</span>
+            <span class="sb-num">${pl.deaths || 0}</span>
+            ${last}
           </div>
         `;
       });
       container.innerHTML = html;
+    },
+
+    renderVictoryBoard() {
+      const rankBy = this.victoryRankBy || 'kills';
+      this.renderScoreboardRows(document.getElementById('victory-scoreboard'), this.lastVictoryScores || [], rankBy);
+      document.querySelectorAll('#victory-rank-toggle [data-rank]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.rank === rankBy);
+        btn.classList.toggle('off', btn.dataset.rank !== rankBy);
+      });
+    },
+
+    // Host: stop the current match early and show results to everyone
+    endMatchEarly() {
+      if (!this.active || !this.isHost) return;
+      document.getElementById('menu-overlay').classList.add('hidden');
+      const sub = this.isCoop()
+        ? (this.mode === 'event_boss' ? 'ホストがボス戦を途中で終了しました' : `ホストが WAVE ${game.wave} でマッチを終了しました`)
+        : 'ホストがマッチを途中で終了しました';
+      this.endMatch(false, 'MATCH ENDED', sub);
     },
 
     returnToLobbyAfterMatch() {
@@ -2001,6 +2416,7 @@
     },
 
     disconnectAndReset() {
+      this.clearReviveObjects();
       this.active = false;
       this.inLobby = false;
       this.soloEvent = false;
@@ -2070,9 +2486,31 @@
     }
   });
 
+  document.getElementById('mp-rank-select').addEventListener('change', (e) => {
+    if (!mp.isHost) return;
+    mp.rankBy = e.target.value;
+    mp.rankByChosen = true;
+    mp.broadcastLobbyState();
+    mp.updateLobbyView();
+  });
+
+  document.querySelectorAll('#victory-rank-toggle [data-rank]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.currentTarget.blur();
+      mp.victoryRankBy = btn.dataset.rank;
+      mp.renderVictoryBoard();
+    });
+  });
+
+  document.getElementById('end-match-btn').addEventListener('click', (e) => {
+    e.currentTarget.blur();
+    mp.endMatchEarly();
+  });
+
   document.getElementById('mp-lobby-mode-select').addEventListener('change', (e) => {
     if (!mp.isHost) return;
     mp.mode = e.target.value;
+    if (!mp.rankByChosen) mp.rankBy = mp.mode === 'event_boss' ? 'damage' : 'kills';
     mp.broadcastLobbyState();
     mp.updateLobbyView();
   });
