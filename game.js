@@ -353,7 +353,8 @@ class SoundFX {
   playShoot(type) {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
-    const noiseDur = type === 'sniper' ? 0.24 : 0.11;
+    const isKnife = type === 'knife';
+    const noiseDur = isKnife ? 0.16 : type === 'sniper' ? 0.24 : 0.11;
 
     // Noise burst for gunshot punch (reuses shared buffer)
     const noise = this.ctx.createBufferSource();
@@ -364,7 +365,7 @@ class SoundFX {
     filter.frequency.setValueAtTime(type === 'shotgun' ? 600 : type === 'sniper' ? 1200 : 900, now);
 
     const noiseGain = this.ctx.createGain();
-    noiseGain.gain.setValueAtTime(type === 'AR' ? 0.22 : 0.38, now);
+    noiseGain.gain.setValueAtTime(isKnife ? 0.13 : type === 'AR' ? 0.22 : 0.38, now);
     noiseGain.gain.exponentialRampToValueAtTime(0.001, now + noiseDur);
 
     noise.connect(filter);
@@ -372,6 +373,7 @@ class SoundFX {
     noiseGain.connect(this.sfxBus);
     noise.start(now);
     noise.stop(now + noiseDur);
+    if (isKnife) return;
 
     // Laser / Sci-fi punch oscillator
     const osc = this.ctx.createOscillator();
@@ -672,6 +674,7 @@ const HUD = {
   reviveTag: document.getElementById('revive-tag'),
   contractTag: document.getElementById('contract-tag'),
   weaponName: document.getElementById('weapon-name'),
+  ammoDisplay: document.getElementById('ammo-display'),
   ammoCurrent: document.getElementById('ammo-current'),
   ammoMax: document.getElementById('ammo-max'),
   damageOverlay: document.getElementById('damage-overlay'),
@@ -782,6 +785,14 @@ const BASE_WEAPONS = [
   }
 ];
 
+const ANDROID_LIGHT_COLOR = 0xc376ff;
+const KNIFE_INDEX = BASE_WEAPONS.length;
+const KNIFE = {
+  id: 'knife', name: 'COMBAT KNIFE', damage: 75, headshotMult: 1,
+  fireRate: 0.45, magSize: 0, pellets: 1, spread: 0, auto: false,
+  color: ANDROID_LIGHT_COLOR, meleeRange: 3.2
+};
+
 // ==================== SAVED SCORES ====================
 // localStorage can throw (blocked site data, some private modes), so every access is guarded
 const STORAGE_KEYS = { best: 'cyber_arena_best_score', records: 'cyber_arena_records', settings: 'cyber_arena_settings' };
@@ -822,7 +833,11 @@ const game = {
   paused: false,
   inShop: false,
   gameOver: false,
+  inShootingRange: false,
   sensitivity: 1.0,
+  adsSensitivity: 0.5,
+  shakeStrength: 1,
+  flashStrength: 1,
   invertY: false,
 
   // Wave & Score
@@ -869,6 +884,7 @@ const game = {
     slideDir: new THREE.Vector3(),
     isAds: false,
     currentWeaponIdx: 0,
+    lastGunIdx: 0,
     weapons: [],
     fireCooldown: 0,
     isReloading: false,
@@ -1149,28 +1165,31 @@ function addLimb(parent, from, to, thick, mat) {
   return m;
 }
 
-const VM_GLOVE_MAT = new THREE.MeshStandardMaterial({ color: 0x1b2029, roughness: 0.7, metalness: 0.3 });
-const VM_SLEEVE_MAT = new THREE.MeshStandardMaterial({ color: 0x2b3648, roughness: 0.45, metalness: 0.6 });
+const ANDROID_ARMOR_COLOR = 0xe4e8f2;
+const ANDROID_JOINT_COLOR = 0x181a24;
+const VM_HAND_MAT = new THREE.MeshStandardMaterial({ color: ANDROID_JOINT_COLOR, roughness: 0.7, metalness: 0.3 });
+const VM_ARMOR_MAT = new THREE.MeshStandardMaterial({ color: ANDROID_ARMOR_COLOR, roughness: 0.45, metalness: 0.4 });
+const VM_ANDROID_LIGHT_MAT = new THREE.MeshBasicMaterial({ color: ANDROID_LIGHT_COLOR });
 
-function addArm(parent, hand, elbowOffset, isLeft, accentMat) {
+function addArm(parent, hand, elbowOffset, isLeft) {
   const h = hand;
   const before = parent.children.length;
   // Glove + knuckle plate
-  const glove = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.09), VM_GLOVE_MAT);
+  const glove = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.085, 0.09), VM_HAND_MAT);
   glove.position.set(h[0] + (isLeft ? -0.012 : 0.012), h[1], h[2]);
   parent.add(glove);
-  const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.02, 0.05), accentMat);
+  const knuckle = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.02, 0.05), VM_ANDROID_LIGHT_MAT);
   knuckle.position.set(glove.position.x + (isLeft ? -0.03 : 0.03), h[1] + 0.025, h[2] - 0.01);
   parent.add(knuckle);
   // Forearm toward the elbow (off-screen), with a glowing cuff band
   const wrist = [glove.position.x, h[1] - 0.02, h[2] + 0.04];
   const elbow = [h[0] + elbowOffset[0], h[1] + elbowOffset[1], h[2] + elbowOffset[2]];
-  addLimb(parent, wrist, elbow, 0.085, VM_SLEEVE_MAT);
+  addLimb(parent, wrist, elbow, 0.085, VM_ARMOR_MAT);
   const cuff = addLimb(parent, wrist, [
     wrist[0] + (elbow[0] - wrist[0]) * 0.12,
     wrist[1] + (elbow[1] - wrist[1]) * 0.12,
     wrist[2] + (elbow[2] - wrist[2]) * 0.12
-  ], 0.092, new THREE.MeshBasicMaterial({ color: 0x00f0ff }));
+  ], 0.092, VM_ANDROID_LIGHT_MAT);
   cuff.scale.z = 0.6;
   for (let i = before; i < parent.children.length; i++) parent.children[i].userData.isArm = true;
 }
@@ -1377,8 +1396,8 @@ function buildViewModels() {
       sniper: { grip: [0, -0.11, 0.08], fore: [0, -0.02, -0.42] },
       launcher: { grip: [0, -0.12, -0.02], fore: [0, -0.06, -0.36] }
     }[w.id];
-    addArm(grp, HAND_POSE.grip, [0.07, -0.32, 0.55], false, accentMat);
-    addArm(grp, HAND_POSE.fore, [-0.32, -0.36, 0.28], true, accentMat);
+    addArm(grp, HAND_POSE.grip, [0.07, -0.32, 0.55], false);
+    addArm(grp, HAND_POSE.fore, [-0.32, -0.36, 0.28], true);
 
     // Small glowing ammo readout on the left side of the receiver
     const AMMO_PANEL = {
@@ -1410,6 +1429,26 @@ function buildViewModels() {
     weaponGroup.add(grp);
     weaponMeshes.push(grp);
   });
+
+  const knife = new THREE.Group();
+  const bladeShape = new THREE.Shape();
+  bladeShape.moveTo(-0.035, 0);
+  bladeShape.lineTo(-0.043, 0.22);
+  bladeShape.lineTo(0.012, 0.35);
+  bladeShape.lineTo(0.043, 0.25);
+  bladeShape.lineTo(0.038, 0);
+  bladeShape.closePath();
+  const blade = new THREE.Mesh(new THREE.ExtrudeGeometry(bladeShape, {
+    depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 1
+  }), VM_ARMOR_MAT);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.024, 0.04), VM_ANDROID_LIGHT_MAT);
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.14, 0.042), gripMat);
+  grip.position.y = -0.08;
+  knife.add(blade, guard, grip);
+  addArm(knife, [0, -0.08, 0], [0.07, -0.32, 0.55], false);
+  knife.visible = false;
+  weaponGroup.add(knife);
+  weaponMeshes.push(knife);
 
   // Multi-layered Starburst Muzzle Flash
   muzzleFlashMesh = new THREE.Group();
@@ -2255,7 +2294,7 @@ function triggerExplosion(centerPos, radius, baseDmg, color = 0xff6600, selfDama
   // Bright fireball flash that swells and fades
   const flashMat = new THREE.MeshBasicMaterial({
     color: new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.35),
-    transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending
+    transparent: true, opacity: 0.85 * game.flashStrength, depthWrite: false, blending: THREE.AdditiveBlending
   });
   const flashMesh = new THREE.Mesh(EXPLOSION_FLASH_GEO, flashMat);
   flashMesh.position.copy(centerPos);
@@ -2289,7 +2328,7 @@ function triggerExplosion(centerPos, radius, baseDmg, color = 0xff6600, selfDama
       // Knockback away from blast
       const pushDir = e.group.position.clone().sub(centerPos);
       pushDir.y = 0;
-      if (pushDir.lengthSq() > 0.001 && !e.isShieldNode) {
+      if (!game.inShootingRange && pushDir.lengthSq() > 0.001 && !e.isShieldNode) {
         pushDir.normalize();
         e.group.position.addScaledVector(pushDir, (1 - d / radius) * 3.2);
         resolveHorizontalCollisions(e.group.position, e.radius, e.hovers ? e.baseY : e.group.position.y);
@@ -2433,10 +2472,30 @@ function spawnHealthPickup(x, z) {
 
 // ==================== INPUT HANDLING ====================
 const keys = {};
+const KEY_ACTIONS = {
+  forward: ['前進', 'KeyW'], left: ['左移動', 'KeyA'],
+  back: ['後退', 'KeyS'], right: ['右移動', 'KeyD'],
+  jump: ['ジャンプ', 'Space'], sprint: ['ダッシュ', 'ShiftLeft'],
+  slide: ['スライディング', 'KeyC'], reload: ['リロード', 'KeyR'],
+  grenade: ['グレネード', 'KeyG'], knife: ['ナイフ切替', 'KeyF'],
+  gun1: ['AR', 'Digit1'], gun2: ['ショットガン', 'Digit2'],
+  gun3: ['スナイパー', 'Digit3'], gun4: ['ランチャー', 'Digit4']
+};
+const DEFAULT_KEYS = Object.fromEntries(Object.entries(KEY_ACTIONS).map(([action, [, code]]) => [action, code]));
+const keyBindings = { ...DEFAULT_KEYS };
+const gunActions = ['gun1', 'gun2', 'gun3', 'gun4'];
+let rangeGuideStep = -1;
+
+function actionHeld(action) {
+  const code = keyBindings[action];
+  return keys[code] || (code === 'ShiftLeft' && keys.ShiftRight);
+}
+
 let mouseDownLeft = false;
 let mouseDownRight = false;
 
 window.addEventListener('keydown', (e) => {
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   keys[e.code] = true;
 
   if (!game.running || game.gameOver) return;
@@ -2462,7 +2521,7 @@ window.addEventListener('keydown', (e) => {
 
   // Toggle Shop [B]
   if (e.code === 'KeyB') {
-    toggleShop();
+    if (!game.inShootingRange) toggleShop();
     return;
   }
 
@@ -2498,24 +2557,26 @@ window.addEventListener('keydown', (e) => {
   if (typeof mp !== 'undefined' && mp.active && mp.localDead) return;
 
   // Prevent Space (jump) from scrolling or activating any previously focused UI button
-  if (e.code === 'Space') e.preventDefault();
+  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 
   // Weapon Switch [1, 2, 3, 4]
-  if (e.code === 'Digit1') switchWeapon(0);
-  if (e.code === 'Digit2') switchWeapon(1);
-  if (e.code === 'Digit3') switchWeapon(2);
-  if (e.code === 'Digit4') switchWeapon(3);
+  const gunIndex = gunActions.findIndex(action => keyBindings[action] === e.code);
+  if (gunIndex !== -1) switchWeapon(gunIndex);
+  if (e.code === keyBindings.knife && !e.repeat) {
+    const p = game.player;
+    switchWeapon(p.currentWeaponIdx === KNIFE_INDEX ? p.lastGunIdx : KNIFE_INDEX);
+  }
 
   // Throw Plasma Grenade [G or Q]
-  if (e.code === 'KeyG' || e.code === 'KeyQ') {
+  if (e.code === keyBindings.grenade || (keyBindings.grenade === 'KeyG' && e.code === 'KeyQ')) {
     throwGrenade();
   }
 
   // Reload [R]
-  if (e.code === 'KeyR') startReload();
+  if (e.code === keyBindings.reload) startReload();
 
   // Slide Trigger [C] (Ctrl is not used: Ctrl+W would close the browser tab)
-  if (e.code === 'KeyC' && !game.player.isSliding && game.player.onGround) {
+  if (e.code === keyBindings.slide && !game.player.isSliding && game.player.onGround) {
     tryStartSlide();
   }
 });
@@ -2564,7 +2625,10 @@ window.addEventListener('mouseup', (e) => {
 window.addEventListener('wheel', (e) => {
   if (!game.running || game.paused || game.inShop || game.gameOver) return;
   const dir = e.deltaY > 0 ? 1 : -1;
-  const next = (game.player.currentWeaponIdx + dir + BASE_WEAPONS.length) % BASE_WEAPONS.length;
+  const p = game.player;
+  const next = p.currentWeaponIdx === KNIFE_INDEX
+    ? p.lastGunIdx
+    : (p.currentWeaponIdx + dir + BASE_WEAPONS.length) % BASE_WEAPONS.length;
   switchWeapon(next);
 });
 
@@ -2574,8 +2638,7 @@ window.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== renderer.domElement) return;
   if (!game.running || game.paused || game.inShop || game.gameOver) return;
 
-  const adsSensFactor = game.player.isAds ? 0.5 : 1.0;
-  const sens = 0.0022 * game.sensitivity * adsSensFactor;
+  const sens = 0.0022 * (game.player.isAds ? game.adsSensitivity : game.sensitivity);
 
   game.player.yaw -= e.movementX * sens;
   const ySign = game.invertY ? 1 : -1;
@@ -2627,6 +2690,7 @@ document.addEventListener('pointerlockerror', () => {
 
 document.addEventListener('pointerlockchange', () => {
   if (document.pointerLockElement !== renderer.domElement) {
+    for (const code in keys) keys[code] = false;
     mouseDownLeft = false;
     mouseDownRight = false;
     setAds(false);
@@ -2639,7 +2703,8 @@ document.addEventListener('pointerlockchange', () => {
 
 // ==================== PLAYER ACTIONS & COMBAT ====================
 function initWeapons() {
-  game.player.weapons = BASE_WEAPONS.map(w => ({
+  game.player.lastGunIdx = 0;
+  game.player.weapons = [...BASE_WEAPONS, KNIFE].map(w => ({
     ...w,
     ammo: w.magSize,
     maxAmmo: w.magSize
@@ -2653,10 +2718,13 @@ function getCurrentWeapon() {
 function switchWeapon(idx) {
   if (idx === game.player.currentWeaponIdx) return;
   game.player.currentWeaponIdx = idx;
+  if (idx !== KNIFE_INDEX) game.player.lastGunIdx = idx;
+  vmState.kick = 0;
   game.player.isReloading = false;
   document.getElementById('reload-bar-wrap').classList.add('hidden');
   setAds(false);
 
+  if (idx === KNIFE_INDEX) advanceRangeGuide('knife');
   weaponMeshes.forEach((m, i) => {
     m.visible = i === idx;
   });
@@ -2670,9 +2738,9 @@ function switchWeapon(idx) {
 }
 
 function setAds(active) {
-  if (active && game.player.isReloading) active = false;
-  game.player.isAds = active;
   const w = getCurrentWeapon();
+  if (active && (game.player.isReloading || w?.meleeRange)) active = false;
+  game.player.isAds = active;
   const scopeOverlay = document.getElementById('scope-overlay');
   const crosshair = document.getElementById('crosshair');
 
@@ -2699,11 +2767,12 @@ function setAds(active) {
 
 function startReload() {
   const w = getCurrentWeapon();
-  if (game.player.isReloading || w.ammo >= w.maxAmmo) return;
+  if (w.meleeRange || game.player.isReloading || w.ammo >= w.maxAmmo) return;
 
   setAds(false);
   game.player.isReloading = true;
   game.player.reloadTimer = w.reloadTime / game.player.reloadSpeedMult;
+  advanceRangeGuide('reload');
   sfx.playReload();
   document.getElementById('reload-bar-wrap').classList.remove('hidden');
 }
@@ -2716,10 +2785,10 @@ function tryStartSlide() {
   const forward = new THREE.Vector3(-Math.sin(p.yaw), 0, -Math.cos(p.yaw));
   const right = new THREE.Vector3(Math.cos(p.yaw), 0, -Math.sin(p.yaw));
   const moveDir = new THREE.Vector3();
-  if (keys['KeyW']) moveDir.add(forward);
-  if (keys['KeyS']) moveDir.sub(forward);
-  if (keys['KeyD']) moveDir.add(right);
-  if (keys['KeyA']) moveDir.sub(right);
+  if (actionHeld('forward')) moveDir.add(forward);
+  if (actionHeld('back')) moveDir.sub(forward);
+  if (actionHeld('right')) moveDir.add(right);
+  if (actionHeld('left')) moveDir.sub(right);
 
   if (moveDir.lengthSq() < 0.01) {
     moveDir.copy(forward);
@@ -2745,29 +2814,33 @@ function tryShoot() {
   const w = getCurrentWeapon();
   if (p.isReloading || p.fireCooldown > 0) return;
 
-  if (w.ammo <= 0) {
+  if (!w.meleeRange && w.ammo <= 0) {
     startReload();
     return;
   }
 
-  w.ammo--;
   p.fireCooldown = w.fireRate / p.fireRateMult;
   sfx.playShoot(w.id);
+  vmState.kick = 1;
 
   // Recoil & Muzzle Flash
-  p.recoilOffset = Math.min(0.14, p.recoilOffset + w.recoilPitch);
-  weaponGroup.position.z = -0.34;
-  vmState.kick = 1;
-  vmState.glow = 1;
-  muzzleFlashMesh.visible = !p.isAds;
-  muzzleLight.color.setHex(w.color);
-  muzzleLight.intensity = 3.0;
-  if (muzzleFlashTimeout) clearTimeout(muzzleFlashTimeout);
-  muzzleFlashTimeout = setTimeout(() => {
-    muzzleFlashMesh.visible = false;
-    muzzleLight.intensity = 0;
-    muzzleFlashTimeout = null;
-  }, 45);
+  if (!w.meleeRange) {
+    w.ammo--;
+    advanceRangeGuide('shoot');
+    p.recoilOffset = Math.min(0.14, p.recoilOffset + w.recoilPitch);
+    weaponGroup.position.z = -0.34;
+    vmState.glow = 1;
+    muzzleFlashMesh.visible = !p.isAds && game.flashStrength > 0;
+    muzzleFlashMesh.children[0].material.opacity = 0.92 * game.flashStrength;
+    muzzleLight.color.setHex(w.color);
+    muzzleLight.intensity = 3 * game.flashStrength;
+    if (muzzleFlashTimeout) clearTimeout(muzzleFlashTimeout);
+    muzzleFlashTimeout = setTimeout(() => {
+      muzzleFlashMesh.visible = false;
+      muzzleLight.intensity = 0;
+      muzzleFlashTimeout = null;
+    }, 45);
+  }
 
   // Collect all raycast targets (enemies + PvP remote players + arena walls)
   const enemyTargets = [];
@@ -2779,8 +2852,7 @@ function tryShoot() {
   const allTargets = [...enemyTargets, ...pvpTargets, ...shootableMeshes];
 
   // Muzzle world position for tracer start
-  const tracerStart = new THREE.Vector3(0.22, -0.15, -0.8);
-  tracerStart.applyMatrix4(camera.matrixWorld);
+  const tracerStart = w.meleeRange ? null : new THREE.Vector3(0.22, -0.15, -0.8).applyMatrix4(camera.matrixWorld);
 
   const spread = p.isAds ? w.adsSpread : w.spread;
   // Aggregate multi-pellet hits per target so shotgun blasts play one crisp hit SFX / number / hitmarker
@@ -2796,6 +2868,7 @@ function tryShoot() {
 
     // Ignore enemies already killed by an earlier pellet of this same shot
     const hit = hits.find(h => !(h.object.userData.enemy && h.object.userData.enemy.hp <= 0));
+    if (w.meleeRange && (!hit || hit.distance > w.meleeRange)) continue;
 
     if (w.explosive) {
       // Fire a real flying plasma rocket; detonate immediately only at point-blank range so it never spawns inside a wall/enemy
@@ -2810,16 +2883,11 @@ function tryShoot() {
       continue;
     }
 
-    let endPoint = new THREE.Vector3();
-    raycaster.ray.at(120, endPoint);
-
     if (hit) {
-      endPoint.copy(hit.point);
-
       const uData = hit.object.userData;
       if (uData && uData.remotePlayerId && mpActive) {
         const targetId = uData.remotePlayerId;
-        const isHead = !!uData.isHead;
+        const isHead = !w.meleeRange && !!uData.isHead;
         const dmg = Math.round(w.damage * p.dmgMult * (isHead ? w.headshotMult : 1.0));
         if (pvpPelletHits) {
           const prev = pvpPelletHits.get(targetId);
@@ -2834,7 +2902,7 @@ function tryShoot() {
         }
       } else if (uData && uData.enemy) {
         const enemy = uData.enemy;
-        const isHead = uData.isHead;
+        const isHead = !w.meleeRange && uData.isHead;
         const dmg = Math.round(w.damage * p.dmgMult * (isHead ? w.headshotMult : 1.0));
         if (pelletHits) {
           const prev = pelletHits.get(enemy);
@@ -2858,8 +2926,11 @@ function tryShoot() {
       }
     }
 
-    createBulletTracer(tracerStart, endPoint, w.color);
-    if (mpActive && i === 0) mp.onLocalTracer(tracerStart, endPoint, w.color);
+    if (tracerStart) {
+      const endPoint = hit ? hit.point : raycaster.ray.at(120, new THREE.Vector3());
+      createBulletTracer(tracerStart, endPoint, w.color);
+      if (mpActive && i === 0) mp.onLocalTracer(tracerStart, endPoint, w.color);
+    }
   }
 
   if (pvpPelletHits && pvpPelletHits.size > 0 && mpActive) {
@@ -2889,7 +2960,7 @@ function tryShoot() {
   }
 
   updateWeaponHUD();
-  if (w.ammo === 0) {
+  if (!w.meleeRange && w.ammo === 0) {
     startReload();
   }
 }
@@ -2914,6 +2985,13 @@ function damageEnemy(enemy, dmg, isHeadshot, hitPoint, silentHit = false, forceH
   if (!silentHit) sfx.playHit(isHeadshot);
   spawnHitParticles(hitPoint, isHeadshot ? 0xffdd00 : enemy.color, isHeadshot ? 12 : 6);
   spawnFloatingDamage(hitPoint, dmg, isHeadshot);
+
+  if (game.inShootingRange && enemy.hp <= 0) {
+    enemy.hp = enemy.maxHp;
+    game.totalKills++;
+    document.getElementById('range-target-count').textContent = game.totalKills;
+    sfx.playKill();
+  }
 
   // Update Enemy Health Bar (anchored to left edge)
   const ratio = Math.max(0, enemy.hp / enemy.maxHp);
@@ -3177,7 +3255,7 @@ function updateDamageIndicators(dt) {
 }
 
 function takePlayerDamage(amount, sourcePos = null, meta = null) {
-  if (game.gameOver || game.player.invulnTimer > 0) return;
+  if (game.inShootingRange || game.gameOver || game.player.invulnTimer > 0) return;
   if (typeof mp !== 'undefined' && mp.active && mp.localDead) return;
   game.player.hp = Math.max(0, game.player.hp - amount);
   sfx.playHurt();
@@ -3185,7 +3263,7 @@ function takePlayerDamage(amount, sourcePos = null, meta = null) {
   if (sourcePos) spawnDamageIndicator(sourcePos);
 
   const overlay = document.getElementById('damage-overlay');
-  overlay.style.opacity = '1';
+  overlay.style.opacity = String(game.flashStrength);
   if (damageOverlayTimeout) clearTimeout(damageOverlayTimeout);
   damageOverlayTimeout = setTimeout(() => {
     overlay.style.opacity = '0';
@@ -3221,7 +3299,7 @@ function revivePlayer() {
 function healPlayer(amount) {
   game.player.hp = Math.min(game.player.maxHp, game.player.hp + amount);
   const overlay = document.getElementById('heal-overlay');
-  overlay.style.opacity = '1';
+  overlay.style.opacity = String(game.flashStrength);
   if (healOverlayTimeout) clearTimeout(healOverlayTimeout);
   healOverlayTimeout = setTimeout(() => {
     overlay.style.opacity = '0';
@@ -3263,7 +3341,7 @@ function triggerGameOver() {
 
 // Saves the current run to the high-score list; returns its rank index, or -1
 function recordCurrentRun() {
-  if (game.score <= 0) return -1;
+  if (game.inShootingRange || game.score <= 0) return -1;
   const hsRate = game.totalKills > 0 ? Math.round((game.headshotKills / game.totalKills) * 100) : 0;
   const d = new Date();
   return saveRecord({
@@ -3388,7 +3466,7 @@ function updatePlayer(dt) {
     hudCache.grenadePct = gPct;
     HUD.grenadeBar.style.width = `${gPct}%`;
   }
-  const gText = p.grenadeCooldown <= 0 ? 'READY [G/Q]' : `${p.grenadeCooldown.toFixed(1)}s`;
+  const gText = p.grenadeCooldown <= 0 ? 'READY' : `${p.grenadeCooldown.toFixed(1)}s`;
   if (gText !== hudCache.grenadeText) {
     hudCache.grenadeText = gText;
     HUD.grenadeText.textContent = gText;
@@ -3461,14 +3539,17 @@ function updatePlayer(dt) {
   _pForward.set(-sinYaw, 0, -cosYaw);
   _pRight.set(cosYaw, 0, -sinYaw);
   const moveInput = _pMoveInput.set(0, 0, 0);
-  if (keys['KeyW']) moveInput.add(_pForward);
-  if (keys['KeyS']) moveInput.sub(_pForward);
-  if (keys['KeyD']) moveInput.add(_pRight);
-  if (keys['KeyA']) moveInput.sub(_pRight);
-  if (moveInput.lengthSq() > 0) moveInput.normalize();
+  if (actionHeld('forward')) moveInput.add(_pForward);
+  if (actionHeld('back')) moveInput.sub(_pForward);
+  if (actionHeld('right')) moveInput.add(_pRight);
+  if (actionHeld('left')) moveInput.sub(_pRight);
+  if (moveInput.lengthSq() > 0) {
+    moveInput.normalize();
+    advanceRangeGuide('move');
+  }
 
   // Sprinting & Sliding logic
-  const wantsSprint = keys['ShiftLeft'] || keys['ShiftRight'];
+  const wantsSprint = actionHeld('sprint');
   // Once stamina runs out, sprint stays off until it recovers to 25%, instead of toggling every frame
   if (p.stamina <= 0) p.sprintExhausted = true;
   else if (p.sprintExhausted && p.stamina >= p.maxStamina * 0.25) p.sprintExhausted = false;
@@ -3523,7 +3604,7 @@ function updatePlayer(dt) {
   }
 
   // Jump (jumping during a slide carries momentum into a high-speed slide-jump)
-  if (keys['Space'] && p.onGround) {
+  if (actionHeld('jump') && p.onGround) {
     if (p.isSliding) {
       p.vel.y = 14.0;
       const boostSpeed = 22.5 * p.moveSpeedMult;
@@ -3624,17 +3705,17 @@ function updatePlayer(dt) {
   // Screen Shake decay
   let shakeX = 0, shakeY = 0;
   if (game.shakeIntensity > 0) {
-    shakeX = (Math.random() - 0.5) * game.shakeIntensity;
-    shakeY = (Math.random() - 0.5) * game.shakeIntensity;
+    shakeX = (Math.random() - 0.5) * game.shakeIntensity * game.shakeStrength;
+    shakeY = (Math.random() - 0.5) * game.shakeIntensity * game.shakeStrength;
     game.shakeIntensity = Math.max(0, game.shakeIntensity - dt * 1.4);
   }
 
   // Update Camera Transform (clamp pitch + recoil to prevent camera flip)
   const maxCamPitch = Math.PI / 2 - 0.02;
   camera.position.set(p.pos.x + shakeX, p.pos.y + shakeY, p.pos.z);
-  camera.rotation.order = 'YXZ';
-  camera.rotation.y = p.yaw;
-  camera.rotation.x = Math.max(-maxCamPitch, Math.min(maxCamPitch, p.pitch + p.recoilOffset));
+  const pitch = Math.max(-maxCamPitch, Math.min(maxCamPitch, p.pitch + p.recoilOffset));
+  // Clear the roll inherited from the title camera's orbit.
+  camera.rotation.set(pitch, p.yaw, 0, 'YXZ');
 
   // Viewmodel Bobbing & ADS positioning
   const nowMs = performance.now();
@@ -3673,16 +3754,17 @@ function updatePlayer(dt) {
   vmState.swayY += (tSwayY - vmState.swayY) * Math.min(1, dt * 10);
   vmState.swayX += (tSwayX - vmState.swayX) * Math.min(1, dt * 10);
 
-  vmState.kick = Math.max(0, vmState.kick - dt * 9);
+  vmState.kick = Math.max(0, vmState.kick - dt * (w.meleeRange ? 4.5 : 9));
+  const swing = w.meleeRange ? Math.sin(vmState.kick * Math.PI) : 0;
   weaponGroup.rotation.x = vmState.swayX + vmState.kick * 0.06 - reloadCurve * 0.55 - sw * 0.6 - sprintPose * 0.12;
-  weaponGroup.rotation.y = vmState.swayY + sprintPose * 0.5;
-  weaponGroup.rotation.z = reloadCurve * 0.45 + sprintPose * 0.25 + vmState.swayY * 0.6;
+  weaponGroup.rotation.y = vmState.swayY + sprintPose * 0.5 + swing * 0.6;
+  weaponGroup.rotation.z = reloadCurve * 0.45 + sprintPose * 0.25 + vmState.swayY * 0.6 + swing * 0.9;
 
   // Accent glow flash on fire + on-gun ammo readout
   const vmGrp = weaponMeshes[p.currentWeaponIdx];
   if (vmGrp && vmGrp.userData.accentMat) {
     vmState.glow = Math.max(0, vmState.glow - dt * 6);
-    vmGrp.userData.accentMat.color.copy(vmGrp.userData.accentBase).lerp(_vmWhite, vmState.glow * 0.65);
+    vmGrp.userData.accentMat.color.copy(vmGrp.userData.accentBase).lerp(_vmWhite, vmState.glow * 0.65 * game.flashStrength);
     if (vmGrp.userData.lastAmmo !== w.ammo) {
       vmGrp.userData.lastAmmo = w.ammo;
       drawGunAmmo(vmGrp, w.ammo, w.maxAmmo);
@@ -3830,7 +3912,7 @@ function getEnemyMoveDir(e, tx, tz, dirX, dirZ) {
 function updateEnemiesAndProjectiles(dt) {
   const p = game.player;
   const mpActive = typeof mp !== 'undefined' && mp.active;
-  const skipSpawner = mpActive && (mp.isPvP() || mp.isGuest() || mp.mode === 'event_boss');
+  const skipSpawner = game.inShootingRange || (mpActive && (mp.isPvP() || mp.isGuest() || mp.mode === 'event_boss'));
   const skipAI = mpActive && (mp.isPvP() || mp.isGuest());
 
   // Wave Spawner (Solo & Co-op Host)
@@ -3868,7 +3950,7 @@ function updateEnemiesAndProjectiles(dt) {
     for (let i = 0; i < enemies.length; i++) {
       const e = enemies[i];
       const pos = e.group.position;
-      if (e.isShieldNode) {
+      if (game.inShootingRange || e.isShieldNode) {
         e.hpBg.lookAt(camera.position);
         continue;
       }
@@ -4337,7 +4419,7 @@ function updateEnemiesAndProjectiles(dt) {
     const progress = 1 - Math.max(0, sw.life / sw.maxLife);
     if (sw.flash) {
       sw.mesh.scale.setScalar(0.5 + progress * sw.maxRadius * 0.4);
-      sw.mat.opacity = (1 - progress) * (1 - progress) * 0.85;
+      sw.mat.opacity = (1 - progress) * (1 - progress) * 0.85 * game.flashStrength;
     } else {
       const currentScale = 1 + progress * sw.maxRadius;
       sw.mesh.scale.set(currentScale, currentScale, 1);
@@ -4591,6 +4673,7 @@ function updateWeaponHUD() {
   const w = getCurrentWeapon();
   if (!w) return;
   HUD.weaponName.textContent = w.name;
+  HUD.ammoDisplay.classList.toggle('hidden', !!w.meleeRange);
   HUD.ammoCurrent.textContent = w.ammo;
   HUD.ammoMax.textContent = w.maxAmmo;
 }
@@ -4878,6 +4961,8 @@ function clearTransientUI() {
   HUD.damageOverlay.style.opacity = '0';
   HUD.healOverlay.style.opacity = '0';
   HUD.speedLines.style.opacity = '0';
+  rangeGuideStep = -1;
+  renderRangeGuide();
   HUD.damageNumbers.innerHTML = '';
   HUD.killFeed.innerHTML = '';
   damageIndicators.forEach(ind => ind.el.remove());
@@ -4919,6 +5004,7 @@ function quitToTitle() {
   setAds(false);
 
   game.running = false;
+  game.inShootingRange = false;
   game.paused = false;
   game.inShop = false;
   game.intermission = false;
@@ -4940,7 +5026,7 @@ function quitToTitle() {
   renderRecords(document.getElementById('menu-records'), -1);
 }
 
-function resetAndStartGame(skipWaveStart = false) {
+function resetAndStartGame({ skipWaveStart = false, shootingRange = false } = {}) {
   sfx.init();
   sfx.startBGM();
   sfx.setBgmIntensity(true);
@@ -4957,6 +5043,9 @@ function resetAndStartGame(skipWaveStart = false) {
 
   // Reset stats
   game.wave = 1;
+  game.inShootingRange = shootingRange;
+  game.intermission = false;
+  game.enemiesRemainingToSpawn = 0;
   game.score = 0;
   game.credits = 100;
   game.totalKills = 0;
@@ -5021,11 +5110,21 @@ function resetAndStartGame(skipWaveStart = false) {
   updateBossHUD();
 
   document.getElementById('hud').classList.remove('hidden');
+  document.getElementById('top-bar').classList.toggle('hidden', shootingRange);
+  document.getElementById('range-hud').classList.toggle('hidden', !shootingRange);
   document.getElementById('menu-overlay').classList.add('hidden');
   document.getElementById('gameover-overlay').classList.add('hidden');
   document.getElementById('shop-overlay').classList.add('hidden');
 
-  if (!skipWaveStart) {
+  if (shootingRange) {
+    for (const [x, z] of [[0, 19.5], [-5, 10], [5, 10], [-16, -20], [16, -20]]) {
+      spawnEnemy('grunt', false, { x, z, maxHp: 65 });
+    }
+    document.getElementById('range-target-count').textContent = '0';
+    rangeGuideStep = storageGet('cyber_arena_range_guide_seen') ? -1 : 0;
+    renderRangeGuide();
+    showAnnouncement('射撃場 // ESC でメニュー');
+  } else if (!skipWaveStart) {
     startWave(1);
   }
   requestLock();
@@ -5034,6 +5133,7 @@ function resetAndStartGame(skipWaveStart = false) {
 document.getElementById('start-btn').addEventListener('click', (e) => {
   e.currentTarget.blur();
   if (!game.running) {
+    if (typeof mp !== 'undefined' && mp.inLobby) mp.disconnectAndReset();
     resetAndStartGame();
   } else {
     requestLock();
@@ -5072,6 +5172,99 @@ const bgmSlider = document.getElementById('bgm-slider');
 const sfxSlider = document.getElementById('sfx-slider');
 const bgmMuteBtn = document.getElementById('bgm-mute-btn');
 const invertYBtn = document.getElementById('invert-y-btn');
+const gameplaySliders = [
+  { id: 'ads-sens', property: 'adsSensitivity', scale: 1 },
+  { id: 'shake', property: 'shakeStrength', scale: 100 },
+  { id: 'flash', property: 'flashStrength', scale: 100 }
+];
+const bindableCodes = [
+  ...Array.from('ABCDEFGHIJKLMNOPRSTUVWXYZ', letter => `Key${letter}`).filter(code => !['KeyB', 'KeyM', 'KeyN'].includes(code)),
+  ...Array.from('0123456789', digit => `Digit${digit}`),
+  'Space', 'ShiftLeft', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'
+];
+
+function keyLabel(code) {
+  return code === 'ShiftLeft' ? 'Shift' : code.replace(/^(Key|Digit|Arrow)/, prefix => prefix === 'Arrow' ? '矢印 ' : '');
+}
+
+const rangeGuideSteps = [
+  { action: 'move', text: () => `${['forward', 'left', 'back', 'right'].map(action => keyLabel(keyBindings[action])).join(' / ')} で移動` },
+  { action: 'shoot', text: () => '左クリックで標的を撃つ' },
+  { action: 'reload', text: () => `${keyLabel(keyBindings.reload)} で撃った銃をリロード` },
+  { action: 'knife', text: () => `${keyLabel(keyBindings.knife)} でナイフに持ち替える` }
+];
+
+function renderRangeGuide() {
+  const guide = document.getElementById('range-guide');
+  const step = rangeGuideSteps[rangeGuideStep];
+  guide.classList.toggle('hidden', !step);
+  document.getElementById('range-guide-skip').classList.toggle('hidden', !step);
+  if (step) guide.textContent = `操作ガイド ${rangeGuideStep + 1}/${rangeGuideSteps.length}　${step.text()}（Esc でスキップ可）`;
+}
+
+function finishRangeGuide() {
+  rangeGuideStep = -1;
+  storageSet('cyber_arena_range_guide_seen', '1');
+  renderRangeGuide();
+}
+
+function advanceRangeGuide(action) {
+  if (rangeGuideSteps[rangeGuideStep]?.action !== action) return;
+  rangeGuideStep++;
+  if (rangeGuideStep === rangeGuideSteps.length) {
+    finishRangeGuide();
+    showAnnouncement('操作ガイド完了');
+  } else {
+    renderRangeGuide();
+  }
+}
+
+function syncKeyBindings() {
+  document.querySelectorAll('[data-key-binding]').forEach(select => {
+    select.value = keyBindings[select.dataset.keyBinding];
+  });
+  document.querySelectorAll('[data-key-label]').forEach(el => {
+    const action = el.dataset.keyLabel;
+    const label = keyLabel(keyBindings[action]);
+    el.textContent = action === 'grenade' && keyBindings.grenade === 'KeyG' ? `${label} / Q` : label;
+  });
+  renderRangeGuide();
+}
+
+const keyBindingList = document.getElementById('key-bindings');
+for (const [action, [name]] of Object.entries(KEY_ACTIONS)) {
+  const row = document.createElement('label');
+  const select = document.createElement('select');
+  select.dataset.keyBinding = action;
+  for (const code of bindableCodes) {
+    select.add(new Option(keyLabel(code), code));
+  }
+  select.addEventListener('change', () => {
+    const previous = keyBindings[action];
+    const other = Object.keys(keyBindings).find(key => keyBindings[key] === select.value);
+    if (other) keyBindings[other] = previous;
+    keyBindings[action] = select.value;
+    syncKeyBindings();
+    saveSettings();
+  });
+  row.append(name, select);
+  keyBindingList.appendChild(row);
+}
+
+document.getElementById('reset-bindings-btn').addEventListener('click', () => {
+  Object.assign(keyBindings, DEFAULT_KEYS);
+  syncKeyBindings();
+  saveSettings();
+});
+document.getElementById('range-guide-skip').addEventListener('click', finishRangeGuide);
+
+function applyGameplaySlider({ id, property, scale }, value) {
+  const slider = document.getElementById(`${id}-slider`);
+  const display = Math.round(value * scale * 100) / 100;
+  game[property] = display / scale;
+  slider.value = String(display);
+  document.getElementById(`${id}-val`).textContent = scale === 100 ? `${display}%` : display.toFixed(2);
+}
 
 function updateBgmMuteUI() {
   bgmMuteBtn.textContent = sfx.bgmMuted ? 'MUTE' : 'ON';
@@ -5110,6 +5303,10 @@ function applySfxVolume(percent) {
 function saveSettings() {
   storageSet(STORAGE_KEYS.settings, JSON.stringify({
     sensitivity: game.sensitivity,
+    adsSensitivity: game.adsSensitivity,
+    shakeStrength: game.shakeStrength,
+    flashStrength: game.flashStrength,
+    keyBindings,
     bgmVolume: parseInt(bgmSlider.value, 10),
     sfxVolume: parseInt(sfxSlider.value, 10),
     bgmMuted: sfx.bgmMuted,
@@ -5126,6 +5323,21 @@ function loadSettings() {
   }
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   if (Number.isFinite(saved.sensitivity)) applySensitivity(clamp(saved.sensitivity, 0.2, 2.5));
+  for (const setting of gameplaySliders) {
+    const { id, property, scale } = setting;
+    const slider = document.getElementById(`${id}-slider`);
+    const fallback = property === 'adsSensitivity' ? game.sensitivity * 0.5 : game[property];
+    const value = Number.isFinite(saved[property]) ? saved[property] : fallback;
+    applyGameplaySlider(setting, clamp(value, Number(slider.min) / scale, Number(slider.max) / scale));
+  }
+  const loadedKeys = Object.entries(DEFAULT_KEYS).map(([action, code]) => {
+    const savedCode = saved.keyBindings?.[action];
+    return [action, bindableCodes.includes(savedCode) ? savedCode : code];
+  });
+  if (new Set(loadedKeys.map(([, code]) => code)).size === loadedKeys.length) {
+    Object.assign(keyBindings, Object.fromEntries(loadedKeys));
+  }
+  syncKeyBindings();
   if (Number.isFinite(saved.bgmVolume)) applyBgmVolume(clamp(Math.round(saved.bgmVolume), 0, 100));
   if (Number.isFinite(saved.sfxVolume)) applySfxVolume(clamp(Math.round(saved.sfxVolume), 0, 100));
   if (typeof saved.bgmMuted === 'boolean') sfx.bgmMuted = saved.bgmMuted;
@@ -5168,11 +5380,21 @@ invertYBtn.addEventListener('click', (e) => {
   saveSettings();
 });
 
+for (const setting of gameplaySliders) {
+  document.getElementById(`${setting.id}-slider`).addEventListener('input', (e) => {
+    applyGameplaySlider(setting, Number(e.target.value) / setting.scale);
+    saveSettings();
+  });
+}
 loadSettings();
 
 // ==================== HOME SCREEN ====================
 function selectHomeTab(name) {
-  document.querySelectorAll('.title-tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  document.querySelectorAll('.title-tab').forEach(tab => {
+    const active = tab.dataset.tab === name;
+    tab.classList.toggle('active', active);
+    if (tab.getAttribute('role') === 'tab') tab.setAttribute('aria-selected', String(active));
+  });
   document.querySelectorAll('.title-panel').forEach(p => p.classList.toggle('hidden', p.dataset.panel !== name));
 }
 
@@ -5207,6 +5429,7 @@ document.querySelectorAll('[data-select-mode]').forEach(btn => {
   btn.addEventListener('click', (e) => {
     e.currentTarget.blur();
     selectHomeMode(btn.dataset.selectMode);
+    if (btn.dataset.openPanel) selectHomeTab(btn.dataset.openPanel);
   });
 });
 
@@ -5214,6 +5437,7 @@ document.getElementById('play-btn').addEventListener('click', (e) => {
   e.currentTarget.blur();
   if (homeSelectedMode === 'multi') document.getElementById('multi-btn').click();
   else if (homeSelectedMode === 'raid') document.getElementById('title-boss-btn').click();
+  else if (homeSelectedMode === 'range') resetAndStartGame({ shootingRange: true });
   else document.getElementById('start-btn').click();
 });
 

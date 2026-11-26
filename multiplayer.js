@@ -127,14 +127,13 @@
     const group = new THREE.Group();
     const hitMeshes = [];
 
-    const bodyMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(colorInfo.hex).lerp(new THREE.Color(0x0c1424), 0.72),
-      emissive: colorInfo.hex,
-      emissiveIntensity: 0.45,
-      roughness: 0.35,
-      metalness: 0.65
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: ANDROID_ARMOR_COLOR, roughness: 0.45, metalness: 0.4
     });
-    // Invisible hit volumes (body / head) — the visible model is a single seamless box
+    const jointMat = new THREE.MeshStandardMaterial({
+      color: ANDROID_JOINT_COLOR, roughness: 0.7, metalness: 0.3
+    });
+    const lightMat = new THREE.MeshBasicMaterial({ color: ANDROID_LIGHT_COLOR });
     const hitBoxMat = new THREE.MeshBasicMaterial({ visible: false });
 
     function addHitPart(geo, x, y, z, isHead) {
@@ -146,33 +145,34 @@
       return m;
     }
 
-    // Simple cuboid avatar (feet 0 .. top 2.25)
-    const visual = new THREE.Mesh(new THREE.BoxGeometry(0.8, 2.25, 0.55), bodyMat);
-    visual.position.set(0, 1.125, 0);
-    visual.castShadow = true;
-    visual.raycast = () => {};
-    group.add(visual);
+    function addVisual(geometry, material, x, y, z) {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = material === armorMat;
+      mesh.raycast = () => {};
+      group.add(mesh);
+    }
 
-    const outline = new THREE.LineSegments(
-      new THREE.EdgesGeometry(new THREE.BoxGeometry(0.81, 2.26, 0.56)),
-      new THREE.LineBasicMaterial({ color: colorInfo.hex })
-    );
-    outline.position.set(0, 1.125, 0);
-    group.add(outline);
+    addVisual(new THREE.BoxGeometry(0.47, 0.54, 0.42), armorMat, 0, 1.29, 0);
+    addVisual(new THREE.BoxGeometry(0.39, 0.26, 0.34), jointMat, 0, 0.91, 0);
+    addVisual(new THREE.BoxGeometry(0.22, 0.15, 0.22), jointMat, 0, 1.59, 0);
+    addVisual(new THREE.BoxGeometry(0.5, 0.5, 0.46), armorMat, 0, 1.95, 0);
+    addVisual(new THREE.BoxGeometry(0.37, 0.19, 0.04), jointMat, 0, 1.96, -0.23);
+    addVisual(new THREE.SphereGeometry(0.067, 12, 8), lightMat, 0, 1.96, -0.25);
+    addVisual(new THREE.BoxGeometry(0.16, 0.035, 0.025), lightMat, 0, 1.38, -0.21);
 
-    // Visor + glowing eyes on the front face (players face -Z)
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.2, 0.04), new THREE.MeshBasicMaterial({ color: 0x050a14 }));
-    visor.position.set(0, 1.93, -0.29);
-    visor.raycast = () => {};
-    group.add(visor);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: isAlly ? 0xccffff : 0xff2233 });
-    [-1, 1].forEach(side => {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 12), eyeMat);
-      eye.position.set(side * 0.18, 1.93, -0.31);
-      eye.scale.set(0.85, 1.25, 0.28);
-      eye.raycast = () => {};
-      group.add(eye);
-    });
+    for (const side of [-1, 1]) {
+      const armX = side * 0.31;
+      const legX = side * 0.135;
+      addVisual(new THREE.BoxGeometry(0.18, 0.28, 0.29), armorMat, armX, 1.37, 0);
+      addVisual(new THREE.BoxGeometry(0.12, 0.15, 0.18), jointMat, armX, 1.17, 0);
+      addVisual(new THREE.BoxGeometry(0.16, 0.29, 0.23), armorMat, armX, 0.99, 0);
+      addVisual(new THREE.BoxGeometry(0.11, 0.14, 0.15), jointMat, armX, 0.79, 0);
+      addVisual(new THREE.BoxGeometry(0.18, 0.34, 0.25), armorMat, legX, 0.69, 0);
+      addVisual(new THREE.BoxGeometry(0.14, 0.14, 0.2), jointMat, legX, 0.47, 0);
+      addVisual(new THREE.BoxGeometry(0.19, 0.32, 0.27), armorMat, legX, 0.25, 0);
+      addVisual(new THREE.BoxGeometry(0.2, 0.13, 0.37), armorMat, legX, 0.065, -0.055);
+    }
 
     // Body: 0 .. 1.62, Head (critical): 1.62 .. 2.25
     addHitPart(new THREE.BoxGeometry(0.8, 1.62, 0.55), 0, 0.81, 0, false);
@@ -281,6 +281,10 @@
     },
 
     openLobbyModal() {
+      if (this.inLobby && !this.active) {
+        this.showPartyOnHome();
+        return;
+      }
       document.getElementById('menu-overlay').classList.add('hidden');
       document.getElementById('victory-overlay').classList.add('hidden');
       document.getElementById('multi-overlay').classList.remove('hidden');
@@ -292,7 +296,7 @@
     },
 
     closeLobbyModal() {
-      if (this.inLobby && !this.active) {
+      if (!this.active) {
         this.disconnectAndReset();
       }
       document.getElementById('multi-overlay').classList.add('hidden');
@@ -302,6 +306,17 @@
         if (typeof updateHomeProfile === 'function') updateHomeProfile();
         menu.classList.remove('hidden');
       }
+    },
+
+    showPartyOnHome() {
+      this.updateLobbyView();
+      selectHomeMode('multi');
+      selectHomeTab('play');
+      updateHomeProfile();
+      document.getElementById('multi-overlay').classList.add('hidden');
+      document.getElementById('victory-overlay').classList.add('hidden');
+      const menu = document.getElementById('menu-overlay');
+      menu.classList.remove('is-paused', 'hidden');
     },
 
     readPlayerName() {
@@ -331,27 +346,23 @@
       this.peer = peer;
 
       peer.on('open', (id) => {
+        if (this.peer !== peer) return;
         this.localId = id;
         this.inLobby = true;
         this.players.clear();
         this.players.set(id, this.makePlayerRecord(id, this.localName, 0, true));
         this.setStatus('mp-setup-status', '');
         this.setStatus('mp-lobby-status', 'ルーム作成完了！コードを共有して参加を待つか、このまま出撃できます。');
-        this.updateLobbyView();
+        this.showPartyOnHome();
       });
 
       peer.on('connection', (conn) => {
-        if (this.players.size >= MAX_PLAYERS) {
-          conn.on('open', () => {
-            conn.send({ type: 'error', msg: 'ルームが満員です（最大6人）' });
-            setTimeout(() => conn.close(), 200);
-          });
-          return;
-        }
+        if (this.peer !== peer) return;
         this.setupHostConnection(conn);
       });
 
       peer.on('error', (err) => {
+        if (this.peer !== peer) return;
         const msg = err.type === 'unavailable-id'
           ? 'ルームコードが重複しました。もう一度お試しください。'
           : `接続エラー: ${err.message || err.type}`;
@@ -365,7 +376,7 @@
         return;
       }
       const code = (document.getElementById('mp-join-code').value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (code.length < 4) {
+      if (code.length !== 6) {
         this.setStatus('mp-setup-status', 'ルームコードを入力してください（6文字）', true);
         return;
       }
@@ -380,21 +391,22 @@
       this.peer = peer;
 
       peer.on('open', (id) => {
+        if (this.peer !== peer) return;
         this.localId = id;
         const conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
         this.hostConn = conn;
 
         conn.on('open', () => {
-          this.inLobby = true;
+          if (this.hostConn !== conn) return;
           conn.send({ type: 'join', name: this.localName });
-          this.setStatus('mp-setup-status', '');
-          this.setStatus('mp-lobby-status', 'ホストに接続しました。開始を待っています...');
-          this.updateLobbyView();
         });
 
-        conn.on('data', (data) => this.handleGuestMessage(data));
+        conn.on('data', (data) => {
+          if (this.hostConn === conn) this.handleGuestMessage(data);
+        });
 
         conn.on('close', () => {
+          if (this.hostConn !== conn) return;
           const wasActive = this.active;
           this.disconnectAndReset();
           if (wasActive) {
@@ -407,11 +419,13 @@
         });
 
         conn.on('error', (err) => {
+          if (this.hostConn !== conn) return;
           this.setStatus('mp-setup-status', `接続失敗: ${err.message || err.type}`, true);
         });
       });
 
       peer.on('error', (err) => {
+        if (this.peer !== peer) return;
         const msg = err.type === 'peer-unavailable'
           ? `ルーム「${code}」が見つかりません。コードを確認してください。`
           : `接続エラー: ${err.message || err.type}`;
@@ -440,6 +454,7 @@
         name,
         colorIdx: colorIdx % PLAYER_COLORS.length,
         isHost: !!isHost,
+        lobbyReady: false,
         kills: 0,
         deaths: 0,
         roundsWon: 0,
@@ -461,9 +476,12 @@
     setupHostConnection(conn) {
       this.connections.set(conn.peer, conn);
 
-      conn.on('data', (data) => this.handleHostMessage(conn.peer, data));
+      conn.on('data', (data) => {
+        if (this.connections.get(conn.peer) === conn) this.handleHostMessage(conn.peer, data);
+      });
 
       conn.on('close', () => {
+        if (this.connections.get(conn.peer) !== conn) return;
         const leaving = this.players.get(conn.peer);
         this.connections.delete(conn.peer);
         this.players.delete(conn.peer);
@@ -476,6 +494,8 @@
           if (this.isCoop()) {
             this.checkCoopTeamWipe();
           }
+        } else if (leaving) {
+          this.setStatus('mp-lobby-status', `${leaving.name} が退出しました。`);
         }
         this.broadcastLobbyState();
         this.updateLobbyView();
@@ -486,7 +506,7 @@
     sendToAll(msg, excludeId = null) {
       if (!this.isHost) return;
       for (const [peerId, conn] of this.connections.entries()) {
-        if (peerId !== excludeId && conn.open) {
+        if (peerId !== excludeId && conn.open && this.players.has(peerId)) {
           conn.send(msg);
         }
       }
@@ -510,6 +530,7 @@
         name: pl.name,
         colorIdx: pl.colorIdx,
         isHost: pl.isHost,
+        lobbyReady: pl.lobbyReady === true,
         kills: pl.kills,
         deaths: pl.deaths,
         roundsWon: pl.roundsWon,
@@ -542,6 +563,7 @@
     updateLobbyView() {
       const setupView = document.getElementById('mp-setup-view');
       const roomView = document.getElementById('mp-room-view');
+      roomView.closest('.home-play').classList.toggle('has-party', this.inLobby);
       if (!this.inLobby) {
         setupView.classList.remove('hidden');
         roomView.classList.add('hidden');
@@ -561,6 +583,10 @@
       }
 
       const startBtn = document.getElementById('mp-start-match-btn');
+      const readyBtn = document.getElementById('mp-ready-btn');
+      const localReady = this.players.get(this.localId)?.lobbyReady === true;
+      readyBtn.setAttribute('aria-pressed', String(localReady));
+      readyBtn.textContent = localReady ? '準備完了を取り消す' : '準備完了';
       startBtn.classList.toggle('hidden', !this.isHost);
       if (this.isHost) {
         const needsTwo = this.isPvP() && this.players.size < 2;
@@ -573,29 +599,41 @@
         if (this.isHost) {
           const others = this.players.size - 1;
           guide.innerHTML = others > 0
-            ? `<strong>${others}人が参加中。</strong>準備ができたら「ゲーム開始」を押してください`
+            ? '<strong>ネームプレートで全員の準備状況を確認できます。</strong>'
             : '<strong>下のルームコードを友だちに送ってください。</strong>友だちが「ルームに参加する」でコードを入力すると、ここに表示されます';
         } else {
-          guide.innerHTML = '<strong>参加しました。</strong>ホストがゲームを開始するまでお待ちください';
+          guide.innerHTML = '<strong>出撃できるようになったら「準備完了」を押してください。</strong>';
         }
       }
 
       document.getElementById('mp-player-count').textContent = String(this.players.size);
       const listEl = document.getElementById('mp-player-list');
-      listEl.innerHTML = '';
-      for (const pl of this.players.values()) {
+      const members = [...this.players.values()];
+      members.sort((a, b) => Number(b.id === this.localId) - Number(a.id === this.localId));
+      listEl.replaceChildren(...members.map(pl => {
         const color = PLAYER_COLORS[pl.colorIdx % PLAYER_COLORS.length];
-        const row = document.createElement('div');
-        row.className = 'mp-player-row';
-        row.innerHTML = `
-          <span class="sb-name">
-            <span class="sb-dot" style="background:${color.css}"></span>
-            ${this.escapeHtml(pl.name)}${pl.id === this.localId ? ' (あなた)' : ''}
-          </span>
-          <span class="mp-player-tag ${pl.isHost ? 'host' : ''}">${pl.isHost ? 'HOST' : 'GUEST'}</span>
+        const card = document.createElement('div');
+        const isLocal = pl.id === this.localId;
+        card.className = 'party-member';
+        card.classList.toggle('is-local', isLocal);
+        card.style.setProperty('--member-color', color.css);
+        card.innerHTML = `
+          <div class="party-member-portrait" aria-hidden="true"><span></span></div>
+          <div class="party-member-name">${this.escapeHtml(pl.name)}</div>
+          <div class="party-member-role">${isLocal ? 'あなた / ' : ''}${pl.isHost ? 'ホスト' : 'ゲスト'}</div>
+          <div class="party-member-ready ${pl.lobbyReady === true ? 'is-ready' : ''}">${pl.lobbyReady === true ? '準備完了' : '準備中'}</div>
         `;
-        listEl.appendChild(row);
-      }
+        return card;
+      }));
+    },
+
+    setLobbyReady(playerId, ready) {
+      if (!this.isHost || !this.inLobby || game.running || typeof ready !== 'boolean') return;
+      const player = this.players.get(playerId);
+      if (!player) return;
+      player.lobbyReady = ready;
+      this.broadcastLobbyState();
+      this.updateLobbyView();
     },
 
     escapeHtml(str) {
@@ -623,6 +661,7 @@
         pl.hp = 100;
         pl.maxHp = 100;
         pl.alive = true;
+        pl.lobbyReady = false;
         pl.readyNext = false;
         const sp = SPAWN_POINTS[idx % SPAWN_POINTS.length];
         pl.x = sp.x;
@@ -674,7 +713,7 @@
       this.syncedEnemyTargets.clear();
       this.clearAllRemoteAvatars();
 
-      resetAndStartGame(true);
+      resetAndStartGame({ skipWaveStart: true });
 
       // Position local player at assigned spawn point
       const sp = SPAWN_POINTS[spawnIdx % SPAWN_POINTS.length];
@@ -1457,13 +1496,28 @@
     // ==================== MESSAGE HANDLERS ====================
     handleHostMessage(peerId, data) {
       if (!data || !data.type) return;
+      const player = this.players.get(peerId);
+      if (!player && data.type !== 'join') return;
       if (data.type === 'join') {
+        if (player || !this.inLobby) return;
+        if (this.active || this.players.size >= MAX_PLAYERS) {
+          const conn = this.connections.get(peerId);
+          const msg = this.active
+            ? '試合中です。ホストがロビーに戻ってから参加してください。'
+            : 'ルームが満員です（最大6人）';
+          this.sendToPeer(peerId, { type: 'error', msg });
+          if (conn) setTimeout(() => conn.close(), 200);
+          return;
+        }
         const colorIdx = this.players.size % PLAYER_COLORS.length;
-        const rec = this.makePlayerRecord(peerId, (data.name || 'GUEST').slice(0, 14), colorIdx, false);
+        const name = typeof data.name === 'string' ? data.name.trim().slice(0, 14) : '';
+        const rec = this.makePlayerRecord(peerId, name || 'GUEST', colorIdx, false);
         this.players.set(peerId, rec);
         this.broadcastLobbyState();
         this.updateLobbyView();
         this.setStatus('mp-lobby-status', `${rec.name} が参加しました！`);
+      } else if (data.type === 'lobby_ready') {
+        this.setLobbyReady(peerId, data.ready);
       } else if (data.type === 'state') {
         const pl = this.players.get(peerId);
         if (!pl) return;
@@ -1570,6 +1624,8 @@
         this.setStatus('mp-setup-status', data.msg, true);
         this.disconnectAndReset();
       } else if (data.type === 'lobby_state') {
+        const justJoined = !this.inLobby;
+        this.inLobby = true;
         this.roomCode = data.roomCode;
         this.mode = data.mode;
         if (data.rankBy) this.rankBy = data.rankBy;
@@ -1578,7 +1634,11 @@
           nextIds.add(pl.id);
           const existing = this.players.get(pl.id);
           if (existing) Object.assign(existing, pl);
-          else this.players.set(pl.id, this.makePlayerRecord(pl.id, pl.name, pl.colorIdx, pl.isHost));
+          else {
+            const player = this.makePlayerRecord(pl.id, pl.name, pl.colorIdx, pl.isHost);
+            player.lobbyReady = pl.lobbyReady === true;
+            this.players.set(pl.id, player);
+          }
         });
         for (const id of Array.from(this.players.keys())) {
           if (!nextIds.has(id)) {
@@ -1586,7 +1646,13 @@
             this.removeRemoteAvatar(id);
           }
         }
-        this.updateLobbyView();
+        if (justJoined) {
+          this.setStatus('mp-setup-status', '');
+          this.setStatus('mp-lobby-status', '');
+          this.showPartyOnHome();
+        } else {
+          this.updateLobbyView();
+        }
         this.renderScoreboard();
       } else if (data.type === 'match_start') {
         this.players.clear();
@@ -2411,8 +2477,7 @@
         this.startSoloEventBoss();
         return;
       }
-      this.openLobbyModal();
-      this.updateLobbyView();
+      this.showPartyOnHome();
     },
 
     disconnectAndReset() {
@@ -2425,21 +2490,25 @@
       this.clearAllRemoteAvatars();
       this.syncedEnemyTargets.clear();
       this.players.clear();
-      for (const conn of this.connections.values()) {
+      const connections = [...this.connections.values()];
+      this.connections.clear();
+      for (const conn of connections) {
         try { conn.close(); } catch (e) {}
       }
-      this.connections.clear();
       if (this.hostConn) {
-        try { this.hostConn.close(); } catch (e) {}
+        const conn = this.hostConn;
         this.hostConn = null;
+        try { conn.close(); } catch (e) {}
       }
       if (this.peer) {
-        try { this.peer.destroy(); } catch (e) {}
+        const peer = this.peer;
         this.peer = null;
+        try { peer.destroy(); } catch (e) {}
       }
       document.getElementById('mp-banner').classList.add('hidden');
       document.getElementById('respawn-overlay').classList.add('hidden');
       document.getElementById('scoreboard-overlay').classList.add('hidden');
+      this.updateLobbyView();
     }
   };
 
@@ -2517,13 +2586,18 @@
 
   document.getElementById('mp-leave-btn').addEventListener('click', () => {
     mp.disconnectAndReset();
-    mp.showSetupStep('choose');
-    mp.updateLobbyView();
-    mp.setStatus('mp-setup-status', 'ルームを退出しました。');
   });
 
   document.getElementById('mp-start-match-btn').addEventListener('click', () => {
     mp.startMatchAsHost();
+  });
+
+  document.getElementById('mp-ready-btn').addEventListener('click', () => {
+    const player = mp.players.get(mp.localId);
+    if (!mp.inLobby || !player || game.running) return;
+    const ready = player.lobbyReady !== true;
+    if (mp.isHost) mp.setLobbyReady(mp.localId, ready);
+    else mp.sendToHost({ type: 'lobby_ready', ready });
   });
 
   document.getElementById('victory-lobby-btn').addEventListener('click', () => {

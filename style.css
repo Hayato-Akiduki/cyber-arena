@@ -88,6 +88,26 @@ canvas#game-canvas {
   gap: 10px 14px;
 }
 
+#range-hud {
+  position: absolute;
+  top: 20px;
+  left: 24px;
+}
+#range-guide {
+  position: absolute;
+  top: 16%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(90%, 580px);
+  padding: 10px 16px;
+  color: #e8f8ff;
+  background: var(--bg-dark);
+  border: 1px solid var(--cyan-dim);
+  text-align: center;
+  line-height: 1.5;
+}
+
 .stat-box {
   background: var(--bg-dark);
   border: 1px solid var(--cyan-dim);
@@ -1884,35 +1904,78 @@ canvas#game-canvas {
 
 .mp-player-list {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  margin-bottom: 12px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
 }
 
-.mp-player-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.045);
+.party-member {
+  min-width: 0;
+  padding: 12px;
+  background: rgba(8, 14, 28, 0.9);
   border: 1px solid rgba(255, 255, 255, 0.12);
-  border-radius: 4px;
-  font-size: 13px;
+  border-top: 3px solid var(--member-color);
+}
+
+.party-member.is-local {
+  border-inline-color: var(--member-color);
+  border-bottom-color: var(--member-color);
+}
+
+.party-member-portrait {
+  display: grid;
+  place-items: center;
+  height: clamp(70px, 12vh, 122px);
+  margin-bottom: 10px;
+  background: radial-gradient(ellipse at center, rgba(195, 118, 255, 0.18), transparent 70%);
+}
+
+.party-member-portrait span {
+  position: relative;
+  width: 48px;
+  height: 46px;
+  background: linear-gradient(120deg, #f2f4fb, #7e8ca4);
+  clip-path: polygon(15% 0, 85% 0, 100% 22%, 94% 75%, 74% 100%, 26% 100%, 6% 75%, 0 22%);
+}
+
+.party-member-portrait span::before {
+  content: '';
+  position: absolute;
+  inset: 13px 6px 14px;
+  background: #171522;
+}
+
+.party-member-portrait span::after {
+  content: '';
+  position: absolute;
+  top: 17px;
+  left: 19px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #d497ff;
+  box-shadow: 0 0 10px #c376ff;
+}
+
+.party-member-name {
+  overflow-wrap: anywhere;
+  font-size: 15px;
   font-weight: 800;
 }
 
-.mp-player-tag {
-  font-size: 10px;
-  font-weight: 900;
-  padding: 2px 7px;
-  border-radius: 3px;
-  background: rgba(0, 240, 255, 0.2);
-  color: var(--cyan);
+.party-member-role {
+  margin-top: 4px;
+  color: #b1bfd4;
+  font-size: 12px;
 }
-
-.mp-player-tag.host {
-  background: rgba(255, 221, 0, 0.2);
-  color: var(--yellow);
+.party-member-ready {
+  margin-top: 8px;
+  color: #b1bfd4;
+  font-size: 12px;
+  font-weight: 800;
+}
+.party-member-ready.is-ready {
+  color: var(--green);
 }
 
 .mp-lobby-footer {
@@ -1937,7 +2000,7 @@ canvas#game-canvas {
   .mp-mode-grid,
   .mp-action-columns,
   .mp-player-list {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
@@ -2052,7 +2115,7 @@ canvas#game-canvas {
 /* --- top nav --- */
 .home-nav {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto auto 1fr;
   align-items: center;
   gap: 24px;
   padding: 14px 32px;
@@ -2150,6 +2213,23 @@ canvas#game-canvas {
   gap: 24px 40px;
   padding: 40px 48px 36px;
 }
+.home-play.has-party .home-hero,
+.home-play.has-party .home-news,
+.home-play.has-party .home-bottom {
+  display: none;
+}
+.home-party {
+  grid-column: 1 / -1;
+  align-self: center;
+  width: min(100%, 1160px);
+  justify-self: center;
+}
+.home-party select {
+  max-width: 100%;
+}
+.home-party .mp-status-msg:empty {
+  display: none;
+}
 .home-hero {
   align-self: center;
 }
@@ -2235,8 +2315,14 @@ canvas#game-canvas {
 .home-modes {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
+}
+
+@media (max-width: 1100px) {
+  .home-modes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .home-mode {
   font: inherit;
@@ -2313,8 +2399,12 @@ canvas#game-canvas {
   display: none;
 }
 #menu-overlay.is-paused .home-bottom,
-#menu-overlay.is-paused .home-news {
+#menu-overlay.is-paused .home-news,
+#menu-overlay.is-paused .home-party {
   display: none;
+}
+#menu-overlay.is-paused .home-play.has-party .home-hero {
+  display: block;
 }
 #menu-overlay.is-paused .home-pause {
   grid-column: 1 / -1;
@@ -2391,6 +2481,25 @@ canvas#game-canvas {
   flex: 1;
   max-width: 260px;
 }
+.key-bindings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px 16px;
+  margin: 12px 0;
+}
+.key-bindings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.key-bindings select {
+  padding: 4px 8px;
+  border: 1px solid var(--cyan-dim);
+  background: #0a101c;
+  color: #fff;
+  font: inherit;
+}
 .controls-list {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -2437,6 +2546,9 @@ canvas#game-canvas {
   .home-bottom {
     flex-direction: column;
   }
+  .home-party .mp-lobby-footer {
+    flex-wrap: wrap;
+  }
   .home-modes {
     grid-template-columns: 1fr;
   }
@@ -2449,6 +2561,12 @@ canvas#game-canvas {
   }
   .home-career-stats {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .mp-player-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -2628,7 +2746,7 @@ canvas#game-canvas {
 #ads-scope[data-weapon="launcher"] .r-t { display: none; }
 #ads-scope[data-weapon="launcher"] .r-ladder { display: flex; }
 
-/* ===== Home nav: right side + disabled SHOP ===== */
+/* ===== Home nav: right side ===== */
 .home-nav-right {
   justify-self: end;
   display: flex;
@@ -2664,25 +2782,7 @@ button.home-profile:hover .home-player-name,
 button.home-profile.active .home-player-name {
   color: var(--cyan);
 }
-.home-tab-disabled {
-  cursor: default;
-  color: #4d5869;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.home-tab-disabled:hover {
-  color: #4d5869;
-}
-.home-soon {
-  font-size: 10px;
-  letter-spacing: 1px;
-  padding: 2px 6px;
-  border: 1px solid #3a4454;
-  color: #6f7f95;
-}
-
-/* ===== BOSS tab ===== */
+/* ===== Boss details ===== */
 .home-boss {
   display: grid;
   grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);

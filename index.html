@@ -50,6 +50,12 @@
       </div>
     </div>
 
+    <div id="range-hud" class="stat-box hidden">
+      <span class="label">射撃場 / 撃破した標的</span>
+      <span id="range-target-count" class="value">0</span>
+    </div>
+    <div id="range-guide" class="hidden" role="status"></div>
+
     <!-- Boss Health Bar (Top Center) -->
     <div id="boss-bar-container" class="hidden">
       <div class="boss-title" id="boss-name">OMEGA TITAN // BOSS</div>
@@ -174,7 +180,7 @@
       </div>
       <div class="bar-group">
         <div class="bar-header">
-          <span>GRENADE [G]</span>
+          <span>GRENADE [<span data-key-label="grenade">G / Q</span>]</span>
           <span id="grenade-text">READY</span>
         </div>
         <div class="bar-bg small-bar">
@@ -186,10 +192,11 @@
     <!-- Bottom Right: Weapon & Ammo -->
     <div id="bottom-right">
       <div id="weapon-slots">
-        <div class="w-slot active" data-slot="0"><span class="slot-key">1</span> ASSAULT RIFLE</div>
-        <div class="w-slot" data-slot="1"><span class="slot-key">2</span> SHOTGUN</div>
-        <div class="w-slot" data-slot="2"><span class="slot-key">3</span> SNIPER RIFLE</div>
-        <div class="w-slot" data-slot="3"><span class="slot-key">4</span> PLASMA LAUNCHER</div>
+        <div class="w-slot active" data-slot="0"><span class="slot-key" data-key-label="gun1">1</span> ASSAULT RIFLE</div>
+        <div class="w-slot" data-slot="1"><span class="slot-key" data-key-label="gun2">2</span> SHOTGUN</div>
+        <div class="w-slot" data-slot="2"><span class="slot-key" data-key-label="gun3">3</span> SNIPER RIFLE</div>
+        <div class="w-slot" data-slot="3"><span class="slot-key" data-key-label="gun4">4</span> PLASMA LAUNCHER</div>
+        <div class="w-slot" data-slot="4"><span class="slot-key" data-key-label="knife">F</span> KNIFE</div>
       </div>
       <div id="ammo-panel">
         <div id="weapon-name">PULSE AR-55</div>
@@ -224,10 +231,10 @@
       <header class="home-nav">
         <div class="home-logo">CYBER<span>ARENA</span></div>
         <nav class="home-tabs" role="tablist">
-          <button type="button" class="title-tab home-tab active" data-tab="play" role="tab">PLAY</button>
-          <button type="button" class="title-tab home-tab" data-tab="boss" role="tab">BOSS</button>
-          <button type="button" class="title-tab home-tab" data-tab="skins" role="tab">武器のスキン</button>
-          <button type="button" class="home-tab home-tab-disabled" disabled aria-disabled="true">SHOP<span class="home-soon">準備中</span></button>
+          <button type="button" class="title-tab home-tab active" data-tab="play" role="tab" aria-selected="true">PLAY</button>
+          <button type="button" class="title-tab home-tab" data-tab="pass" role="tab" aria-selected="false">PASS</button>
+          <button type="button" class="title-tab home-tab" data-tab="skins" role="tab" aria-selected="false">SKIN</button>
+          <button type="button" class="title-tab home-tab" data-tab="shop" role="tab" aria-selected="false">SHOP</button>
         </nav>
         <div class="home-nav-right">
           <button type="button" class="title-tab home-icon-btn" data-tab="settings">設定</button>
@@ -251,7 +258,7 @@
         </div>
 
         <aside class="home-news">
-          <button type="button" class="news-card news-raid" data-select-mode="raid">
+          <button type="button" class="news-card news-raid" data-select-mode="raid" data-open-panel="boss">
             <span class="news-tag">EVENT</span>
             <strong>APEX OVERLORD 襲来</strong>
             <span>シールドパイロンを壊して守りを崩せ。4分で暴走する超強ボスに挑む</span>
@@ -285,14 +292,60 @@
               <strong>1人でボスに挑戦</strong>
               <span>準備15秒、すぐに決戦</span>
             </button>
+            <button type="button" class="home-mode" data-mode="range" role="radio" aria-checked="false">
+              <span class="home-mode-label">PRACTICE</span>
+              <strong>射撃場</strong>
+              <span>近距離から遠距離まで、標的で練習</span>
+            </button>
           </div>
           <button type="button" id="play-btn" class="home-play-btn">PLAY</button>
+        </div>
+
+        <!-- Multiplayer party on the PLAY screen -->
+        <div id="mp-room-view" class="home-party hidden" aria-label="マルチプレイのルーム">
+          <div class="mp-room-top">
+            <div class="mp-code-panel">
+              <span class="mp-code-label">ルームコード</span>
+              <div class="mp-code-value-row">
+                <strong id="mp-room-code-display">------</strong>
+                <button type="button" id="mp-copy-code-btn" class="mini-toggle-btn">コピー</button>
+              </div>
+            </div>
+            <div class="mp-room-mode-panel">
+              <label class="mp-code-label" for="mp-lobby-mode-select">モード</label>
+              <select id="mp-lobby-mode-select">
+                <option value="pvp_dm">PvP デスマッチ（10キル先取）</option>
+                <option value="pvp_duel">PvP デュエル（5ラウンド先取）</option>
+                <option value="coop_wave">Co-op 協力ウェーブ</option>
+                <option value="event_boss">超強ボス討伐</option>
+              </select>
+            </div>
+            <div class="mp-room-mode-panel">
+              <label class="mp-code-label" for="mp-rank-select">順位の決め方</label>
+              <select id="mp-rank-select">
+                <option value="kills">キル数が多い順</option>
+                <option value="damage">与ダメージが多い順</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="mp-section-label">参加プレイヤー (<span id="mp-player-count">1</span> / 6)</div>
+          <div id="mp-player-list" class="mp-player-list" aria-live="polite"></div>
+          <div id="mp-room-guide" class="mp-room-guide"></div>
+          <div id="mp-lobby-status" class="mp-status-msg" role="status"></div>
+
+          <div class="mp-lobby-footer">
+            <button type="button" id="mp-leave-btn" class="cyber-btn secondary-btn compact-btn">ルームを退出</button>
+            <button type="button" id="mp-ready-btn" class="cyber-btn secondary-btn compact-btn" aria-pressed="false">準備完了</button>
+            <button type="button" id="mp-start-match-btn" class="cyber-btn compact-btn">ゲーム開始</button>
+          </div>
         </div>
 
         <!-- Pause menu (shown instead of the mode picker while paused) -->
         <div class="home-pause">
           <div class="home-pause-title">PAUSED</div>
           <button id="start-btn" class="cyber-btn">ソロで遊ぶ</button>
+          <button type="button" id="range-guide-skip" class="cyber-btn secondary-btn hidden">操作ガイドをスキップ</button>
           <button id="end-match-btn" class="cyber-btn secondary-btn hidden">マッチを終了して結果を見る</button>
           <button id="quit-btn" class="cyber-btn secondary-btn hidden">タイトルに戻る</button>
         </div>
@@ -345,6 +398,11 @@
         </div>
       </section>
 
+      <section class="title-panel home-panel home-side-panel hidden" data-panel="pass">
+        <h2 class="home-panel-title">PASS</h2>
+        <p>シーズンパスは準備中です。</p>
+      </section>
+
       <!-- WEAPON SKINS -->
       <section class="title-panel home-panel home-skins hidden" data-panel="skins">
         <div class="skins-panel">
@@ -357,6 +415,11 @@
           <div id="skin-grid" class="skin-grid"></div>
           <p class="skin-note">選んだスキンはすぐに装備され、次の試合から反映されます。</p>
         </div>
+      </section>
+
+      <section class="title-panel home-panel home-side-panel hidden" data-panel="shop">
+        <h2 class="home-panel-title">SHOP</h2>
+        <p>ゲーム内コインでアイテムを購入できるショップを準備中です。</p>
       </section>
 
       <!-- CAREER -->
@@ -376,8 +439,20 @@
         <h2 class="home-panel-title">設定</h2>
   <div class="settings-row">
               <div class="setting-item">
-                <label for="sens-slider">マウス感度: <span id="sens-val">1.0</span></label>
+                <label for="sens-slider">通常時のマウス感度: <span id="sens-val">1.0</span></label>
                 <input type="range" id="sens-slider" min="0.2" max="2.5" step="0.1" value="1.0">
+              </div>
+              <div class="setting-item">
+                <label for="ads-sens-slider">照準時の感度 (ADS): <span id="ads-sens-val">0.5</span></label>
+                <input type="range" id="ads-sens-slider" min="0.1" max="2.5" step="0.05" value="0.5">
+              </div>
+              <div class="setting-item">
+                <label for="shake-slider">画面揺れ: <span id="shake-val">100%</span></label>
+                <input type="range" id="shake-slider" min="0" max="100" step="5" value="100">
+              </div>
+              <div class="setting-item">
+                <label for="flash-slider">発砲・爆発・被弾時などのフラッシュ: <span id="flash-val">100%</span></label>
+                <input type="range" id="flash-slider" min="0" max="100" step="5" value="100">
               </div>
               <div class="setting-item">
                 <label for="bgm-slider">BGM音量: <span id="bgm-val">70%</span></label>
@@ -392,6 +467,11 @@
                 <span>Y軸反転:</span>
                 <button type="button" id="invert-y-btn" class="mini-toggle-btn" title="視点の上下操作を反転">OFF</button>
               </div>
+              <details>
+                <summary>キー割り当て</summary>
+                <div id="key-bindings" class="key-bindings"></div>
+                <button type="button" id="reset-bindings-btn" class="mini-toggle-btn">キー割り当てを初期化</button>
+              </details>
             </div>
       </section>
 
@@ -399,12 +479,12 @@
       <section class="title-panel home-panel home-side-panel hidden" data-panel="controls">
         <h2 class="home-panel-title">操作方法</h2>
   <dl class="controls-list">
-              <dt>移動</dt><dd>WASD</dd>
-              <dt>ジャンプ</dt><dd>Space</dd>
-              <dt>ダッシュ / スライディング</dt><dd>Shift / ダッシュ中に C</dd>
+              <dt>移動（前 / 左 / 後 / 右）</dt><dd><kbd data-key-label="forward"></kbd> / <kbd data-key-label="left"></kbd> / <kbd data-key-label="back"></kbd> / <kbd data-key-label="right"></kbd></dd>
+              <dt>ジャンプ</dt><dd><kbd data-key-label="jump"></kbd></dd>
+              <dt>ダッシュ / スライディング</dt><dd><kbd data-key-label="sprint"></kbd> / <kbd data-key-label="slide"></kbd></dd>
               <dt>射撃 / 覗き込み</dt><dd>左クリック / 右クリック</dd>
-              <dt>武器切替</dt><dd>1 AR / 2 ショットガン / 3 スナイパー / 4 ランチャー</dd>
-              <dt>リロード / グレネード</dt><dd>R / G</dd>
+              <dt>武器切替</dt><dd><kbd data-key-label="gun1"></kbd> AR / <kbd data-key-label="gun2"></kbd> ショットガン / <kbd data-key-label="gun3"></kbd> スナイパー / <kbd data-key-label="gun4"></kbd> ランチャー / <kbd data-key-label="knife"></kbd> ナイフ・直前の銃</dd>
+              <dt>リロード / グレネード</dt><dd><kbd data-key-label="reload"></kbd> / <kbd data-key-label="grenade"></kbd></dd>
               <dt>ショップ（ウェーブの合間）</dt><dd>B</dd>
               <dt>スコア表（マルチ）</dt><dd>Tab</dd>
               <dt>BGM 切替</dt><dd>M</dd>
@@ -565,45 +645,6 @@
         </div>
 
         <div id="mp-setup-status" class="mp-status-msg"></div>
-      </div>
-
-      <!-- Room Lobby View (once connected as host or guest) -->
-      <div id="mp-room-view" class="hidden">
-        <div id="mp-room-guide" class="mp-room-guide"></div>
-        <div class="mp-room-top">
-          <div class="mp-code-panel">
-            <span class="mp-code-label">ルームコード</span>
-            <div class="mp-code-value-row">
-              <strong id="mp-room-code-display">------</strong>
-              <button type="button" id="mp-copy-code-btn" class="mini-toggle-btn">コピー</button>
-            </div>
-          </div>
-          <div class="mp-room-mode-panel">
-            <span class="mp-code-label">モード</span>
-            <select id="mp-lobby-mode-select">
-              <option value="pvp_dm">PvP デスマッチ（10キル先取）</option>
-              <option value="pvp_duel">PvP デュエル（5ラウンド先取）</option>
-              <option value="coop_wave">Co-op 協力ウェーブ</option>
-              <option value="event_boss">超強ボス討伐</option>
-            </select>
-          </div>
-          <div class="mp-room-mode-panel">
-            <span class="mp-code-label">順位の決め方</span>
-            <select id="mp-rank-select">
-              <option value="kills">キル数が多い順</option>
-              <option value="damage">与ダメージが多い順</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="mp-section-label">参加プレイヤー (<span id="mp-player-count">1</span> / 6)</div>
-        <div id="mp-player-list" class="mp-player-list"></div>
-        <div id="mp-lobby-status" class="mp-status-msg"></div>
-
-        <div class="mp-lobby-footer">
-          <button type="button" id="mp-leave-btn" class="cyber-btn secondary-btn compact-btn">ルームを退出</button>
-          <button type="button" id="mp-start-match-btn" class="cyber-btn compact-btn">ゲーム開始</button>
-        </div>
       </div>
 
       <div class="mp-settings-row">
