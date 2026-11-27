@@ -85,6 +85,17 @@
     return code;
   }
 
+  function parseRoomCode(value) {
+    let code = value.trim();
+    try {
+      code = new URL(code).searchParams.get('room') || '';
+    } catch {
+      // A raw room code can be pasted with spaces or hyphens.
+    }
+    code = code.toUpperCase().replace(/[\s-]/g, '');
+    return /^[A-Z0-9]{6}$/.test(code) ? code : '';
+  }
+
   function createNameplateSprite(name, colorCss) {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
@@ -291,7 +302,7 @@
       const savedName = storageGet('cyber_arena_player_name');
       const nameInput = document.getElementById('mp-player-name');
       if (savedName && !nameInput.value) nameInput.value = savedName;
-      if (!this.inLobby) this.showSetupStep('choose');
+      if (!this.setupTimer) this.setStatus('mp-setup-status', '');
       this.updateLobbyView();
     },
 
@@ -327,7 +338,24 @@
       return this.localName;
     },
 
+    setSetupPending(pending) {
+      clearTimeout(this.setupTimer);
+      this.setupTimer = pending ? setTimeout(() => {
+        this.failSetup('接続がタイムアウトしました。もう一度お試しください。');
+      }, 15000) : null;
+      for (const id of ['mp-create-btn', 'mp-join-btn']) {
+        document.getElementById(id).disabled = pending;
+      }
+    },
+
+    failSetup(message) {
+      this.disconnectAndReset();
+      this.setStatus('mp-setup-status', message, true);
+    },
+
     createRoom() {
+      if (this.setupTimer) return;
+      this.mode = document.getElementById('mp-create-mode').value;
       this.rankByChosen = false;
       this.rankBy = this.mode === 'event_boss' ? 'damage' : 'kills';
       if (typeof Peer === 'undefined') {
@@ -344,15 +372,17 @@
       const peerId = ROOM_PREFIX + this.roomCode;
       const peer = new Peer(peerId);
       this.peer = peer;
+      this.setSetupPending(true);
 
       peer.on('open', (id) => {
         if (this.peer !== peer) return;
         this.localId = id;
         this.inLobby = true;
+        this.setSetupPending(false);
         this.players.clear();
         this.players.set(id, this.makePlayerRecord(id, this.localName, 0, true));
         this.setStatus('mp-setup-status', '');
-        this.setStatus('mp-lobby-status', 'ルーム作成完了！コードを共有して参加を待つか、このまま出撃できます。');
+        this.setStatus('mp-lobby-status', '');
         this.showPartyOnHome();
       });
 
@@ -366,18 +396,21 @@
         const msg = err.type === 'unavailable-id'
           ? 'ルームコードが重複しました。もう一度お試しください。'
           : `接続エラー: ${err.message || err.type}`;
-        this.setStatus(this.inLobby ? 'mp-lobby-status' : 'mp-setup-status', msg, true);
+        if (this.inLobby) this.setStatus('mp-lobby-status', msg, true);
+        else this.failSetup(msg);
       });
     },
 
     joinRoom() {
+      if (this.setupTimer) return;
       if (typeof Peer === 'undefined') {
         this.setStatus('mp-setup-status', 'PeerJSの読み込みに失敗しました。ネットワーク接続を確認してください。', true);
         return;
       }
-      const code = (document.getElementById('mp-join-code').value || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (code.length !== 6) {
-        this.setStatus('mp-setup-status', 'ルームコードを入力してください（6文字）', true);
+      const code = parseRoomCode(document.getElementById('mp-join-code').value);
+      if (!code) {
+        this.setStatus('mp-setup-status', '6文字のルームコード、または招待リンクを入力してください。', true);
+        document.getElementById('mp-join-code').focus();
         return;
       }
       this.disconnectAndReset();
@@ -389,6 +422,7 @@
 
       const peer = new Peer();
       this.peer = peer;
+      this.setSetupPending(true);
 
       peer.on('open', (id) => {
         if (this.peer !== peer) return;
@@ -420,7 +454,9 @@
 
         conn.on('error', (err) => {
           if (this.hostConn !== conn) return;
-          this.setStatus('mp-setup-status', `接続失敗: ${err.message || err.type}`, true);
+          const msg = `接続失敗: ${err.message || err.type}`;
+          if (this.inLobby) this.setStatus('mp-lobby-status', msg, true);
+          else this.failSetup(msg);
         });
       });
 
@@ -429,7 +465,8 @@
         const msg = err.type === 'peer-unavailable'
           ? `ルーム「${code}」が見つかりません。コードを確認してください。`
           : `接続エラー: ${err.message || err.type}`;
-        this.setStatus(this.inLobby ? 'mp-lobby-status' : 'mp-setup-status', msg, true);
+        if (this.inLobby) this.setStatus('mp-lobby-status', msg, true);
+        else this.failSetup(msg);
       });
     },
 
@@ -547,19 +584,6 @@
       });
     },
 
-    // Setup sub-steps: 'choose' -> 'create' | 'join'
-    showSetupStep(step) {
-      ['choose', 'create', 'join'].forEach(name => {
-        const el = document.getElementById(`mp-step-${name}`);
-        if (el) el.classList.toggle('hidden', name !== step);
-      });
-      this.setStatus('mp-setup-status', '');
-      if (step === 'join') {
-        const input = document.getElementById('mp-join-code');
-        if (input) setTimeout(() => input.focus(), 0);
-      }
-    },
-
     updateLobbyView() {
       const setupView = document.getElementById('mp-setup-view');
       const roomView = document.getElementById('mp-room-view');
@@ -567,6 +591,7 @@
       if (!this.inLobby) {
         setupView.classList.remove('hidden');
         roomView.classList.add('hidden');
+        document.getElementById('mp-invite-fallback').classList.add('hidden');
         return;
       }
       setupView.classList.add('hidden');
@@ -600,7 +625,7 @@
           const others = this.players.size - 1;
           guide.innerHTML = others > 0
             ? '<strong>ネームプレートで全員の準備状況を確認できます。</strong>'
-            : '<strong>下のルームコードを友だちに送ってください。</strong>友だちが「ルームに参加する」でコードを入力すると、ここに表示されます';
+            : '<strong>招待リンクを友だちに送ってください。</strong>参加すると、ここに表示されます。';
         } else {
           guide.innerHTML = '<strong>出撃できるようになったら「準備完了」を押してください。</strong>';
         }
@@ -1621,8 +1646,7 @@
     handleGuestMessage(data) {
       if (!data || !data.type) return;
       if (data.type === 'error') {
-        this.setStatus('mp-setup-status', data.msg, true);
-        this.disconnectAndReset();
+        this.failSetup(data.msg);
       } else if (data.type === 'lobby_state') {
         const justJoined = !this.inLobby;
         this.inLobby = true;
@@ -1647,6 +1671,7 @@
           }
         }
         if (justJoined) {
+          this.setSetupPending(false);
           this.setStatus('mp-setup-status', '');
           this.setStatus('mp-lobby-status', '');
           this.showPartyOnHome();
@@ -2481,6 +2506,7 @@
     },
 
     disconnectAndReset() {
+      this.setSetupPending(false);
       this.clearReviveObjects();
       this.active = false;
       this.inLobby = false;
@@ -2523,28 +2549,15 @@
     mp.closeLobbyModal();
   });
 
-  document.querySelectorAll('#mp-mode-grid .mp-mode-card').forEach(card => {
-    card.addEventListener('click', () => {
-      document.querySelectorAll('#mp-mode-grid .mp-mode-card').forEach(c => c.classList.remove('active'));
-      card.classList.add('active');
-      mp.mode = card.dataset.mode;
-    });
+  document.getElementById('mp-create-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    mp.createRoom();
   });
-
-  document.querySelectorAll('#mp-setup-view [data-goto]').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.currentTarget.blur();
-      mp.showSetupStep(btn.dataset.goto);
-    });
+  document.getElementById('mp-join-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    mp.joinRoom();
   });
-
-  document.getElementById('mp-create-btn').addEventListener('click', () => mp.createRoom());
-  document.getElementById('mp-join-btn').addEventListener('click', () => mp.joinRoom());
   document.getElementById('mp-solo-event-btn').addEventListener('click', () => mp.startSoloEventBoss());
-
-  document.getElementById('mp-join-code').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') mp.joinRoom();
-  });
 
   document.getElementById('mp-copy-code-btn').addEventListener('click', (e) => {
     e.currentTarget.blur();
@@ -2552,6 +2565,36 @@
       navigator.clipboard.writeText(mp.roomCode).then(() => {
         mp.setStatus('mp-lobby-status', `ルームコード「${mp.roomCode}」をコピーしました！`);
       }).catch(() => {});
+    }
+  });
+
+  document.getElementById('mp-invite-btn').addEventListener('click', async () => {
+    if (!mp.inLobby || !mp.roomCode) return;
+    const roomCode = mp.roomCode;
+    const url = new URL(window.location.href);
+    url.searchParams.set('room', roomCode);
+    url.hash = '';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'CYBER ARENA', url: url.href });
+        return;
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url.href);
+      if (mp.inLobby && mp.roomCode === roomCode) {
+        mp.setStatus('mp-lobby-status', '招待リンクをコピーしました。');
+      }
+    } catch {
+      if (!mp.inLobby || mp.roomCode !== roomCode) return;
+      const field = document.getElementById('mp-invite-fallback');
+      field.value = url.href;
+      field.classList.remove('hidden');
+      field.focus();
+      field.select();
+      mp.setStatus('mp-lobby-status', '表示された招待リンクをコピーしてください。');
     }
   });
 
@@ -2609,4 +2652,11 @@
   });
 
   window.mp = mp;
+  const invitedRoom = parseRoomCode(new URL(window.location.href).searchParams.get('room') || '');
+  if (invitedRoom) {
+    selectHomeMode('multi');
+    mp.openLobbyModal();
+    document.getElementById('mp-join-code').value = invitedRoom;
+    mp.setStatus('mp-setup-status', '招待されたルームに参加できます。');
+  }
 })();

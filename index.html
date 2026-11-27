@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>CYBER ARENA // 3D FPS Survival</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -55,6 +55,28 @@
       <span id="range-target-count" class="value">0</span>
     </div>
     <div id="range-guide" class="hidden" role="status"></div>
+    <div id="cheat-hud" class="stat-box hidden">チートモード</div>
+    <div id="touch-controls" class="hidden" aria-label="タッチ操作">
+      <div id="touch-look" aria-hidden="true"></div>
+      <div id="touch-stick" aria-label="移動"><span></span></div>
+      <div class="touch-utility">
+        <button type="button" data-touch="pause">一時停止</button>
+        <button type="button" data-touch="score">戦績表</button>
+        <button type="button" data-touch="shop">強化</button>
+        <button type="button" data-touch="next">次へ</button>
+      </div>
+      <div class="touch-combat">
+        <button type="button" data-touch="aim">照準</button>
+        <button type="button" data-touch="fire">射撃</button>
+        <button type="button" data-touch="reload">装填</button>
+        <button type="button" data-touch="weapon">持替</button>
+        <button type="button" data-touch="knife">ナイフ</button>
+        <button type="button" data-touch="grenade">手榴弾</button>
+        <button type="button" data-touch="sprint">ダッシュ</button>
+        <button type="button" data-touch="jump">ジャンプ</button>
+        <button type="button" data-touch="slide">スライド</button>
+      </div>
+    </div>
 
     <!-- Boss Health Bar (Top Center) -->
     <div id="boss-bar-container" class="hidden">
@@ -251,30 +273,6 @@
 
       <!-- PLAY -->
       <section class="title-panel home-panel home-play" data-panel="play">
-        <div class="home-hero">
-          <div class="home-kicker">TACTICAL ARENA FPS</div>
-          <h1 class="home-title">CYBER<br><span>ARENA</span></h1>
-          <p class="home-tagline">ウェーブを生き延び、仲間と戦い、巨大ロボを撃ち落とせ。</p>
-        </div>
-
-        <aside class="home-news">
-          <button type="button" class="news-card news-raid" data-select-mode="raid" data-open-panel="boss">
-            <span class="news-tag">EVENT</span>
-            <strong>APEX OVERLORD 襲来</strong>
-            <span>シールドパイロンを壊して守りを崩せ。4分で暴走する超強ボスに挑む</span>
-          </button>
-          <button type="button" class="news-card" data-select-mode="multi">
-            <span class="news-tag">CO-OP</span>
-            <strong>倒れた仲間を復活</strong>
-            <span>近くに立つか復活コアを拾えば、ダウンした味方がその場で復帰</span>
-          </button>
-          <button type="button" class="news-card" data-select-mode="multi">
-            <span class="news-tag">PVP</span>
-            <strong>最大6人で対戦</strong>
-            <span>ルームコードを送るだけ。キル数か与ダメージで順位を決めよう</span>
-          </button>
-        </aside>
-
         <div class="home-bottom">
           <div class="home-modes" role="radiogroup" aria-label="モード">
             <button type="button" class="home-mode active" data-mode="solo" role="radio" aria-checked="true">
@@ -297,6 +295,21 @@
               <strong>射撃場</strong>
               <span>近距離から遠距離まで、標的で練習</span>
             </button>
+            <button type="button" class="home-mode" data-mode="cheat" role="radio" aria-checked="false">
+              <span class="home-mode-label">CHEAT</span>
+              <strong>チートモード</strong>
+              <span>無敵・弾薬無限・高火力でソロ出撃</span>
+            </button>
+          </div>
+          <div class="play-stage">
+            <div class="party-member is-local play-player">
+              <div class="party-member-portrait" aria-hidden="true"><span></span></div>
+              <div id="play-player-name" class="party-member-name">PILOT</div>
+              <div class="party-member-role">あなた</div>
+            </div>
+            <button type="button" class="play-event" data-select-mode="raid" data-open-panel="boss">
+              APEX OVERLORD <span>詳細 &rarr;</span>
+            </button>
           </div>
           <button type="button" id="play-btn" class="home-play-btn">PLAY</button>
         </div>
@@ -309,7 +322,9 @@
               <div class="mp-code-value-row">
                 <strong id="mp-room-code-display">------</strong>
                 <button type="button" id="mp-copy-code-btn" class="mini-toggle-btn">コピー</button>
+                <button type="button" id="mp-invite-btn" class="mini-toggle-btn">招待リンク</button>
               </div>
+              <input id="mp-invite-fallback" class="hidden" type="url" readonly aria-label="招待リンク">
             </div>
             <div class="mp-room-mode-panel">
               <label class="mp-code-label" for="mp-lobby-mode-select">モード</label>
@@ -571,7 +586,7 @@
       <div class="multi-header">
         <div>
           <h2>マルチプレイ</h2>
-          <p>友だちとルームコードを共有して、一緒に遊べます</p>
+          <p>招待リンクかルームコードを友だちに送って、一緒に遊べます</p>
         </div>
         <button type="button" id="multi-close-btn" class="mini-toggle-btn off">✕ 閉じる</button>
       </div>
@@ -583,68 +598,25 @@
           <input type="text" id="mp-player-name" maxlength="14" placeholder="CYBER_PILOT">
         </div>
 
-        <!-- Step 1: choose what to do -->
-        <div id="mp-step-choose" class="mp-step">
-          <div class="mp-section-label">どうやって遊ぶ？</div>
-          <div class="mp-choice-grid">
-            <button type="button" class="mp-choice-card" data-goto="create">
-              <span class="mp-choice-title">ルームを作る</span>
-              <span class="mp-choice-desc">自分がホストになり、コードを友だちに送って招待します</span>
-            </button>
-            <button type="button" class="mp-choice-card" data-goto="join">
-              <span class="mp-choice-title">ルームに参加する</span>
-              <span class="mp-choice-desc">友だちから届いた6文字のコードを入力して参加します</span>
-            </button>
-            <button type="button" id="mp-solo-event-btn" class="mp-choice-card raid-choice">
-              <span class="mp-choice-title">1人でボスに挑戦</span>
-              <span class="mp-choice-desc">通信なしで、超強ボス「APEX OVERLORD」とすぐに戦います</span>
-            </button>
-          </div>
+        <div class="mp-quick-actions">
+          <form id="mp-join-form" class="mp-quick-card">
+            <label for="mp-join-code">友だちのルームに参加</label>
+            <input type="text" id="mp-join-code" placeholder="招待リンクまたは6文字のコード" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button type="submit" id="mp-join-btn" class="cyber-btn compact-btn">参加する</button>
+          </form>
+          <form id="mp-create-form" class="mp-quick-card">
+            <label for="mp-create-mode">新しいルームを作成</label>
+            <select id="mp-create-mode" aria-label="作成するルームのモード">
+              <option value="coop_wave">Co-op 協力ウェーブ</option>
+              <option value="pvp_dm">PvP デスマッチ</option>
+              <option value="pvp_duel">PvP デュエル</option>
+              <option value="event_boss">超強ボス討伐</option>
+            </select>
+            <button type="submit" id="mp-create-btn" class="cyber-btn secondary-btn compact-btn">ルームを作る</button>
+          </form>
         </div>
-
-        <!-- Step 2a: create a room -->
-        <div id="mp-step-create" class="mp-step hidden">
-          <button type="button" class="mp-back-btn" data-goto="choose">← 戻る</button>
-          <div class="mp-section-label">ステップ 1：モードを選ぶ</div>
-          <div id="mp-mode-grid" class="mp-mode-grid">
-            <button type="button" class="mp-mode-card active" data-mode="pvp_dm">
-              <div class="mp-mode-title">PvP デスマッチ</div>
-              <div class="mp-mode-meta">対戦 / 2〜6人 / 10キル先取</div>
-              <div class="mp-mode-desc">倒されても復活。先に10キルした人の勝ち</div>
-            </button>
-            <button type="button" class="mp-mode-card" data-mode="pvp_duel">
-              <div class="mp-mode-title">PvP デュエル</div>
-              <div class="mp-mode-meta">対戦 / 2〜6人 / 5ラウンド先取</div>
-              <div class="mp-mode-desc">復活なしのラウンド制。ラウンドの間にショップで強化</div>
-            </button>
-            <button type="button" class="mp-mode-card" data-mode="coop_wave">
-              <div class="mp-mode-title">Co-op 協力ウェーブ</div>
-              <div class="mp-mode-meta">協力 / 1〜6人</div>
-              <div class="mp-mode-desc">みんなで敵のウェーブを生き延びる。倒れた味方は近くに立つか復活コアで復活</div>
-            </button>
-            <button type="button" class="mp-mode-card raid-card" data-mode="event_boss">
-              <div class="mp-mode-title">超強ボス討伐</div>
-              <div class="mp-mode-meta">協力 / 1〜6人 / 3フェーズ</div>
-              <div class="mp-mode-desc">巨大ボス「APEX OVERLORD」にみんなで挑む。倒れた味方は復活させられる</div>
-            </button>
-          </div>
-          <div class="mp-section-label">ステップ 2：ルームを作る</div>
-          <div class="mp-step-actions">
-            <button type="button" id="mp-create-btn" class="cyber-btn compact-btn">ルームを作成してコードを発行</button>
-          </div>
-        </div>
-
-        <!-- Step 2b: join a room -->
-        <div id="mp-step-join" class="mp-step hidden">
-          <button type="button" class="mp-back-btn" data-goto="choose">← 戻る</button>
-          <div class="mp-section-label">友だちから届いたルームコードを入力</div>
-          <div class="mp-join-row">
-            <input type="text" id="mp-join-code" maxlength="10" placeholder="例: K7P4M9" autocomplete="off">
-            <button type="button" id="mp-join-btn" class="cyber-btn compact-btn">参加する</button>
-          </div>
-        </div>
-
-        <div id="mp-setup-status" class="mp-status-msg"></div>
+        <div id="mp-setup-status" class="mp-status-msg" role="status"></div>
+        <button type="button" id="mp-solo-event-btn" class="mini-toggle-btn">1人でボスに挑戦</button>
       </div>
 
       <div class="mp-settings-row">
